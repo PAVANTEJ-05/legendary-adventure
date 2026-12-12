@@ -132,7 +132,7 @@ async function cognitoManager() {
 
 /**
  * Restore the session on load. In cognito mode this also finishes the hosted sign-in when the page is the
- * OAuth redirect (?code=...&state=...), then returns to /speak.
+ * OAuth redirect (?code=...&state=...), then returns to the requested workspace.
  */
 export async function initAuth() {
   if (AUTH_MODE === "mock") {
@@ -160,6 +160,7 @@ export async function initAuth() {
         throw new Error("Invalid session");
       }
       accessToken = user.access_token;
+      if (user.state === "/admins") location.replace("/admins");
     } catch {
       throw new Error("Sign-in could not be completed. Please start again.");
     }
@@ -177,7 +178,10 @@ export async function initAuth() {
 }
 
 /** Cognito uses managed login. Mock and local mode accept a picker user ID. */
-export async function signIn({ userId }: { userId?: string } = {}) {
+export async function signIn({
+  userId,
+  returnTo,
+}: { userId?: string; returnTo?: "/admins" } = {}) {
   if (AUTH_MODE === "mock") {
     pickedUser = SEED_USERS.find((u) => u.id === userId) || null;
     if (pickedUser) sessionStorage.setItem(PICK_KEY, pickedUser.id);
@@ -196,7 +200,7 @@ export async function signIn({ userId }: { userId?: string } = {}) {
     return;
   }
   try {
-    await (await cognitoManager()).signinRedirect();
+    await (await cognitoManager()).signinRedirect({ state: returnTo });
   } catch {
     throw new Error("Could not open sign-in. Please try again.");
   }

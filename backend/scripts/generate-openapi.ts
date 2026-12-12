@@ -8,6 +8,11 @@ import { writeFile } from "node:fs/promises";
 import { stringify } from "yaml";
 import { healthSchema } from "../src/health.js";
 import {
+  adminDirectoryResponse,
+  adminOverviewResponse,
+  makeAdminDirectoryQuery,
+} from "../src/modules/admin/dashboard.js";
+import {
   adminAccount,
   assetResponse,
   assetTitle,
@@ -203,6 +208,13 @@ add("patch", org + "/assets/{assetId}", "renameAsset", 200, {
 });
 add("post", org + "/projects/{projectId}/archive", "archiveProject", 204);
 add("post", org + "/projects/{projectId}/unarchive", "unarchiveProject", 204);
+add("get", "/v1/admin/orgs", "listAdminOrganizations", 200, {
+  query: makeAdminDirectoryQuery(),
+  out: adminDirectoryResponse,
+});
+add("get", "/v1/admin/overview", "getAdminOverview", 200, {
+  out: adminOverviewResponse,
+});
 add("patch", "/v1/admin/accounts/{kind}/{id}", "updateAccountState", 204, {
   body: adminAccount,
 });

@@ -1,0 +1,310 @@
+.dashboard {
+  min-height: 100vh;
+  background: #f5f5f9;
+  color: #262435;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.25rem max(1.25rem, calc((100vw - 1170px) / 2));
+  background: #fff;
+  border-bottom: 1px solid #e4e2ed;
+}
+
+.brand,
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.brand span {
+  color: #5e5672;
+  font-size: 0.82rem;
+}
+
+.header h1,
+.sectionTitle h2,
+.panel h2,
+.panel h3,
+.selection h3 {
+  margin: 0;
+  line-height: 1.25;
+}
+
+.header h1 {
+  font-size: 1.35rem;
+}
+
+.content {
+  width: min(100% - 2.5rem, 1170px);
+  display: grid;
+  gap: 1.35rem;
+  margin: 1.3rem auto 3rem;
+}
+
+.sections,
+.providerStates,
+.pagination,
+.signInOptions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.sections a {
+  padding: 0.35rem 0.55rem;
+  color: #55437c;
+  font-weight: 500;
+  text-underline-offset: 0.23rem;
+}
+
+.section {
+  display: grid;
+  gap: 1rem;
+}
+
+.sectionTitle,
+.selection {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.sectionTitle p,
+.muted {
+  color: #625b72;
+  margin-block: 0.4rem;
+}
+
+.panel,
+.metrics > div,
+.gate {
+  background: #fff;
+  border: 1px solid #e4e2ed;
+  border-radius: 15px;
+  padding: 1.2rem;
+}
+
+.gate {
+  width: min(100% - 2.5rem, 32rem);
+  margin: clamp(2rem, 10vh, 6rem) auto;
+}
+
+.gate h2 {
+  margin-top: 0;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  width: min(100%, 28rem);
+}
+
+.dashboard input,
+.dashboard select,
+.dashboard textarea {
+  background: #fff;
+  border: 1px solid #c9c5d6;
+  border-radius: 8px;
+  color: inherit;
+  padding: 0.55rem 0.65rem;
+  min-width: 0;
+}
+
+.search input {
+  flex: 1 1 14rem;
+}
+
+.primary,
+.secondary,
+.danger {
+  background: #fff;
+  color: #33294e;
+  border: 1px solid #c9c5d6;
+  border-radius: 8px;
+  padding: 0.5rem 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary {
+  background: #4c357e;
+  color: #fff;
+  border-color: #4c357e;
+}
+
+.danger {
+  color: #9d2e45;
+  border-color: #d9aeb7;
+}
+
+.dashboard button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.tableOverflow {
+  overflow-x: auto;
+  margin-top: 0.85rem;
+}
+
+.table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+  min-width: 30rem;
+}
+
+.table th,
+.table td {
+  padding: 0.65rem 0.55rem;
+  border-bottom: 1px solid #eeebf3;
+}
+
+.table th {
+  color: #625b72;
+  font-size: 0.83rem;
+}
+
+.table td:first-child {
+  overflow-wrap: anywhere;
+}
+
+.table code,
+.table small,
+.selection code {
+  display: block;
+  color: #625b72;
+  font-size: 0.73rem;
+}
+
+.table td > small {
+  font-size: 0.8rem;
+}
+
+.badge,
+.inactive {
+  background: #efedf5;
+  color: #51466a;
+  border-radius: 999px;
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  font-size: 0.75rem;
+}
+
+.inactive {
+  background: #f9e9eb;
+  color: #912b41;
+}
+
+.actions {
+  margin-top: 1rem;
+  padding: 1rem;
+  border-radius: 12px;
+  background: #f8f7fb;
+}
+
+.actionGrid,
+.activity,
+.metrics {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.actionGrid form,
+.actionGrid label {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.actionGrid form {
+  align-content: start;
+}
+
+.actionGrid h4 {
+  margin-bottom: 0;
+}
+
+.actionGrid button {
+  justify-self: start;
+}
+
+.error {
+  color: #9d2940;
+}
+
+.success {
+  color: #20613d;
+}
+
+.metrics {
+  margin: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.metrics dt {
+  color: #625b72;
+  font-size: 0.83rem;
+}
+
+.metrics dd {
+  margin: 0.3rem 0 0;
+  font-size: clamp(1rem, 2vw, 1.55rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.records {
+  padding: 0;
+  margin-bottom: 0;
+  list-style: none;
+  max-height: 32rem;
+  overflow: auto;
+}
+
+.records li {
+  display: flex;
+  flex-direction: column;
+  padding: 0.6rem 0;
+  gap: 0.15rem;
+  border-bottom: 1px solid #eeebf3;
+  overflow-wrap: anywhere;
+}
+
+.records time,
+.records code {
+  color: #625b72;
+  font-size: 0.78rem;
+}
+
+.records p {
+  margin: 0;
+}
+
+.pagination {
+  margin-top: 0.8rem;
+  justify-content: flex-end;
+}
+
+@media (max-width: 700px) {
+  .activity,
+  .actionGrid {
+    grid-template-columns: 1fr;
+  }
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .profile span {
+    display: none;
+  }
+}

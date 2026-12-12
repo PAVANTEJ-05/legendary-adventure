@@ -1380,6 +1380,197 @@ function orgFor(user: any, orgId: string) {
   return org;
 }
 
+function adminDashboard(
+  method: string,
+  parts: string[],
+  qs: URLSearchParams,
+  user: { id: string; is_admin: boolean },
+  headers: Record<string, string>,
+  body: any,
+) {
+  if (!user.is_admin) fail(403, "FORBIDDEN", "Admins only.");
+  const [resource, id, field, action] = parts.slice(2);
+  const audit = (db.admin_audit ??= []);
+  if (method === "GET" && resource === "overview" && !id) {
+    return {
+      spending: {
+        month: now().slice(0, 8) + "01",
+        limit_micro_usd: "25000000",
+        committed_micro_usd: "3184500",
+        reserved_micro_usd: "240000",
+        earlier_reserved_micro_usd: "0",
+        unknown_attempts: "0",
+      },
+      providers: [{ provider: "mock", enabled: true }],
+      prices: CATALOG.services.flatMap((service: any) =>
+        service.models.map((model: any) => ({
+          service: service.service,
+          provider: "mock",
+          model: model.id,
+          enabled: service.enabled,
+          billing_unit:
+            model.billing_unit === "minute" ? "PER_OUTPUT_MINUTE" : "PER_ITEM",
+          version: 1,
+          credits_per_unit: model.credits_per_unit,
+        })),
+      ),
+      jobs: [...db.jobs]
+        .sort(newest)
+        .slice(0, 20)
+        .map((job: any) => ({
+          id: job.id,
+          org_id: job.org_id,
+          service: job.service,
+          status: job.status,
+          safe_error_code: job.error_code ?? null,
+          charged_credits: job.charged_credits ?? null,
+          created_at: job.created_at,
+        })),
+      audit: audit
+        .slice(-20)
+        .reverse()
+        .map(
+          ({
+            id,
+            action,
+            actor_user_id,
+            target_type,
+            target_id,
+            reason,
+            created_at,
+          }: any) => ({
+            id,
+            action,
+            actor_user_id,
+            target_type,
+            target_id,
+            reason,
+            created_at,
+          }),
+        ),
+    };
+  }
+  if (method === "GET" && resource === "orgs" && !id) {
+    const q = qs.get("q")?.trim().toLowerCase();
+    const cursor = qs.get("cursor") ?? "";
+    const limit = Number(qs.get("limit") ?? 20);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+      fail(400, "INVALID_REQUEST", "Invalid page size.");
+    const rows = db.orgs
+      .filter((org: any) => org.kind === "personal" && org.id > cursor)
+      .flatMap((org: any) => {
+        const owner = db.users.find((u: any) => org.members[u.id] === "owner");
+        if (
+          !owner ||
+          (q && ![owner.email.toLowerCase(), owner.id, org.id].includes(q))
+        )
+          return [];
+        return [
+          {
+            org_id: org.id,
+            name: org.name,
+            org_active: !org.suspended,
+            user_id: owner.id,
+            email: owner.email,
+            user_active: !owner.suspended,
+            available: String(org.available),
+            reserved: String(org.reserved),
+          },
+        ];
+      })
+      .sort((a: any, b: any) => a.org_id.localeCompare(b.org_id));
+    return {
+      items: rows.slice(0, limit),
+      next_cursor: rows.length > limit ? rows[limit - 1].org_id : null,
+    };
+  }
+  const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+  const recordAudit = (kind: string, targetType: string, target: string) => ({
+    id: String(audit.length + 1),
+    actor_user_id: user.id,
+    action: kind,
+    target_type: targetType,
+    target_id: target,
+    reason,
+    created_at: now(),
+  });
+  if (
+    method === "POST" &&
+    resource === "orgs" &&
+    field === "credits" &&
+    action === "grants"
+  ) {
+    const key = headers["Idempotency-Key"];
+    const credits = body?.credits;
+    if (
+      !key ||
+      !reason ||
+      reason.length > 500 ||
+      typeof credits !== "string" ||
+      !/^[1-9][0-9]{0,18}$/.test(credits)
+    )
+      fail(400, "INVALID_REQUEST", "Enter credits and an audit reason.");
+    const org =
+      db.orgs.find((o: any) => o.id === id && o.kind === "personal") ??
+      fail(404, "NOT_FOUND", "Workspace not found.");
+    const prior = audit.find(
+      (entry: any) =>
+        entry.org_id === id &&
+        entry.actor_user_id === user.id &&
+        entry.key === key,
+    );
+    if (prior) {
+      if (prior.credits !== credits || prior.reason !== reason)
+        fail(409, "IDEMPOTENCY_CONFLICT", "Grant already submitted.");
+      return { grant_id: prior.id, credits };
+    }
+    if (org.suspended)
+      fail(409, "ORGANIZATION_INACTIVE", "Workspace must be active.");
+    if (!Number.isSafeInteger(org.available + Number(credits)))
+      fail(409, "CREDIT_LIMIT", "Grant exceeds the mock balance limit.");
+    const entry = recordAudit(
+      "CREDIT_GRANT",
+      "credit_grant",
+      String(audit.length + 1),
+    );
+    org.available += Number(credits);
+    audit.push({ ...entry, org_id: id, credits, key });
+    db.ledger.push({
+      id: crypto.randomUUID(),
+      org_id: id,
+      kind: "GRANT",
+      available_delta: credits,
+      reserved_delta: "0",
+      reason_code: "ADMIN_GRANT",
+      created_at: entry.created_at,
+      job_id: null,
+    });
+    persist();
+    return { grant_id: entry.id, credits };
+  }
+  if (
+    method === "PATCH" &&
+    resource === "accounts" &&
+    (id === "users" || id === "organizations")
+  ) {
+    if (typeof body?.active !== "boolean" || !reason || reason.length > 500)
+      fail(400, "INVALID_REQUEST", "Enter an audit reason.");
+    const isUser = id === "users";
+    if (isUser && field === user.id)
+      fail(409, "INVALID_STATE", "Cannot change your own account state.");
+    const account =
+      (isUser ? db.users : db.orgs).find((entry: any) => entry.id === field) ??
+      fail(404, "NOT_FOUND", "Account not found.");
+    account.suspended = !body.active;
+    const kind =
+      (isUser ? "USER_" : "ORG_") + (body.active ? "REACTIVATE" : "SUSPEND");
+    audit.push(recordAudit(kind, isUser ? "user" : "organization", field));
+    persist();
+    return { __status: 204 };
+  }
+  return fail(404, "NOT_FOUND", "No such endpoint.");
+}
+
 function route(
   method: string,
   url: URL,
@@ -1429,6 +1620,8 @@ function route(
     if (method === "POST" && action && action !== "pick")
       return voiceAction(v, action, body, true);
   }
+  if (parts[1] === "admin" && parts[2] !== "voices")
+    return adminDashboard(method, parts, qs, user, headers, body);
   if (parts[1] !== "orgs" || !parts[2])
     fail(404, "NOT_FOUND", "No such endpoint.");
   const org = orgFor(user, parts[2]);

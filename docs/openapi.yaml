@@ -4885,6 +4885,527 @@ paths:
                       - request_id
                 required:
                   - error
+  /v1/admin/orgs:
+    get:
+      operationId: listAdminOrganizations
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 254
+          required: false
+          name: q
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: cursor
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          required: false
+          name: limit
+          in: query
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        org_id:
+                          type: string
+                          format: uuid
+                        name:
+                          type: string
+                        org_active:
+                          type: boolean
+                        user_id:
+                          type: string
+                          format: uuid
+                        email:
+                          type:
+                            - string
+                            - "null"
+                        user_active:
+                          type: boolean
+                        available:
+                          type: string
+                          pattern: ^\d+$
+                        reserved:
+                          type: string
+                          pattern: ^\d+$
+                      required:
+                        - org_id
+                        - name
+                        - org_active
+                        - user_id
+                        - email
+                        - user_active
+                        - available
+                        - reserved
+                  next_cursor:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                required:
+                  - items
+                  - next_cursor
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/admin/overview:
+    get:
+      operationId: getAdminOverview
+      security:
+        - accessToken: []
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  spending:
+                    type: object
+                    properties:
+                      month:
+                        type: string
+                        format: date
+                      limit_micro_usd:
+                        type:
+                          - string
+                          - "null"
+                        pattern: ^\d+$
+                      committed_micro_usd:
+                        type: string
+                        pattern: ^\d+$
+                      reserved_micro_usd:
+                        type: string
+                        pattern: ^\d+$
+                      earlier_reserved_micro_usd:
+                        type: string
+                        pattern: ^\d+$
+                      unknown_attempts:
+                        type: string
+                        pattern: ^\d+$
+                    required:
+                      - month
+                      - limit_micro_usd
+                      - committed_micro_usd
+                      - reserved_micro_usd
+                      - earlier_reserved_micro_usd
+                      - unknown_attempts
+                  providers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        provider:
+                          type: string
+                        enabled:
+                          type: boolean
+                      required:
+                        - provider
+                        - enabled
+                  prices:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        service:
+                          type: string
+                        provider:
+                          type: string
+                        model:
+                          type: string
+                        billing_unit:
+                          type: string
+                        enabled:
+                          type: boolean
+                        version:
+                          type: integer
+                        credits_per_unit:
+                          type: string
+                          pattern: ^\d+$
+                      required:
+                        - service
+                        - provider
+                        - model
+                        - billing_unit
+                        - enabled
+                        - version
+                        - credits_per_unit
+                  jobs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        service:
+                          type: string
+                        status:
+                          type: string
+                          enum:
+                            - ACCEPTED
+                            - PROCESSING
+                            - RECONCILING
+                            - COMPLETED
+                            - FAILED
+                        safe_error_code:
+                          type:
+                            - string
+                            - "null"
+                        charged_credits:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^\d+$
+                        created_at:
+                          type: string
+                          format: date-time
+                        org_id:
+                          type: string
+                          format: uuid
+                      required:
+                        - id
+                        - service
+                        - status
+                        - safe_error_code
+                        - charged_credits
+                        - created_at
+                        - org_id
+                  audit:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          pattern: ^\d+$
+                        action:
+                          type: string
+                        actor_user_id:
+                          type:
+                            - string
+                            - "null"
+                          format: uuid
+                        target_type:
+                          type: string
+                        target_id:
+                          type:
+                            - string
+                            - "null"
+                        reason:
+                          type:
+                            - string
+                            - "null"
+                        created_at:
+                          type: string
+                          format: date-time
+                      required:
+                        - id
+                        - action
+                        - actor_user_id
+                        - target_type
+                        - target_id
+                        - reason
+                        - created_at
+                required:
+                  - spending
+                  - providers
+                  - prices
+                  - jobs
+                  - audit
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
   /v1/admin/accounts/{kind}/{id}:
     patch:
       operationId: updateAccountState

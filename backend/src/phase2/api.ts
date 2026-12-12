@@ -35,6 +35,10 @@ import {
 import type { SpokenTokenCounter } from "../integrations/gemini/count-tokens.js";
 import { fullGeminiOutputTokens } from "../modules/pricing/dialogue-estimate.js";
 import { manualCreditGrant } from "../modules/credits/grants.js";
+import {
+  listAdminOrganizations,
+  readAdminOverview,
+} from "../modules/admin/dashboard.js";
 import { findServiceModule } from "../services/registry.js";
 import { voiceRoutes } from "../services/voice-design/routes.js";
 import { resolveDialogueVoices } from "../services/voice-design/resolve-voice.js";
@@ -834,6 +838,17 @@ export function phase2(options: Phase2Dependencies) {
     if (!(await isPlatformAdmin(res.locals.pool as Pool, res.locals.user.id)))
       throw forbidden();
     next();
+  });
+  router.get("/admin/orgs", async (req, res) => {
+    const directory = await listAdminOrganizations(
+      res.locals.pool as Pool,
+      req.query,
+    );
+    res.set("Cache-Control", "private, no-store").json(directory);
+  });
+  router.get("/admin/overview", async (_req, res) => {
+    const overview = await readAdminOverview(res.locals.pool as Pool);
+    res.set("Cache-Control", "private, no-store").json(overview);
   });
   router.post("/admin/orgs/:orgId/credits/grants", async (req, res) => {
     const org = uuid.parse(req.params.orgId).toLowerCase();

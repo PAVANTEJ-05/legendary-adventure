@@ -426,6 +426,27 @@ async function route(
     return LOCAL || hostedDialogue()
       ? localVoiceLibrary()
       : notSupported("The voice library");
+  if (parts[1] === "admin") {
+    if (
+      method === "GET" &&
+      parts.length === 3 &&
+      ["overview", "orgs"].includes(parts[2])
+    ) {
+      return get(ctx, url.pathname + url.search);
+    }
+    if (method === "POST" && isAdminGrantPath(url.pathname)) {
+      const { data } = await call(ctx, url.pathname, {
+        method,
+        body,
+        idempotent: true,
+      });
+      return data;
+    }
+    if (method === "PATCH" && isAdminAccountPath(url.pathname)) {
+      await call(ctx, url.pathname, { method, body });
+      return { __status: 204 };
+    }
+  }
   if (parts[1] === "admin" && parts[2] === "voices") {
     const [voiceId, action] = parts.slice(3);
     if (!voiceId && method === "GET")
@@ -638,6 +659,12 @@ async function route(
 
   fail(404, "NOT_FOUND", "No such endpoint.");
 }
+
+export const isAdminGrantPath = (path: string) =>
+  /^\/v1\/admin\/orgs\/[a-f0-9-]{36}\/credits\/grants$/.test(path);
+
+export const isAdminAccountPath = (path: string) =>
+  /^\/v1\/admin\/accounts\/(users|organizations)\/[a-f0-9-]{36}$/.test(path);
 
 /** Called by lib/api.ts outside mock mode. Resolves to { status, data } in v0 shape, like lib/mock.ts. */
 export async function handle({

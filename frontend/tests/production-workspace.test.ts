@@ -123,28 +123,32 @@ test("production can keep a candidate and estimate speech with its saved voice",
     voice_id: "voice_custom_test",
     status: "active",
   };
-  const fetch = t.mock.method(globalThis, "fetch", async (url, req) => {
-    assert.equal(
-      new Headers(req?.headers).get("authorization"),
-      `Bearer ${token}`,
-    );
-    if (url === `https://prod-api.example.com${voicePath}/pick`) {
+  const fetch = t.mock.method(
+    globalThis,
+    "fetch",
+    async (url: RequestInfo | URL, req?: RequestInit) => {
+      assert.equal(
+        new Headers(req?.headers).get("authorization"),
+        `Bearer ${token}`,
+      );
+      if (url === `https://prod-api.example.com${voicePath}/pick`) {
+        assert.equal(req?.method, "POST");
+        return Response.json({ kept, deleted_ids: [] });
+      }
+      assert.equal(url, `https://prod-api.example.com${orgPath}/estimates`);
       assert.equal(req?.method, "POST");
-      return Response.json({ kept, deleted_ids: [] });
-    }
-    assert.equal(url, `https://prod-api.example.com${orgPath}/estimates`);
-    assert.equal(req?.method, "POST");
-    assert.deepEqual(JSON.parse(String(req?.body)), {
-      schema_version: 2,
-      service: "tts",
-      model: "gemini-3.8-flash-tts",
-      input: {
-        speakers: [{ id: "speaker-1", voice_id: kept.voice_id }],
-        turns: [{ speaker: "speaker-1", text: "Hello." }],
-      },
-    });
-    return Response.json({ estimated_credits: "10", max_credits: "10" });
-  });
+      assert.deepEqual(JSON.parse(String(req?.body)), {
+        schema_version: 2,
+        service: "tts",
+        model: "gemini-3.8-flash-tts",
+        input: {
+          speakers: [{ id: "speaker-1", voice_id: kept.voice_id }],
+          turns: [{ speaker: "speaker-1", text: "Hello." }],
+        },
+      });
+      return Response.json({ estimated_credits: "10", max_credits: "10" });
+    },
+  );
 
   const saved = await api(`${voicePath}/pick`, { method: "POST" });
   assert.deepEqual(saved, { kept, deleted_ids: [] });

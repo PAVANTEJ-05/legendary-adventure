@@ -17,7 +17,11 @@ import {
   refreshSession,
   clearSession,
 } from "./auth";
-import { handle as backend } from "./backend";
+import {
+  handle as backend,
+  isAdminAccountPath,
+  isAdminGrantPath,
+} from "./backend";
 
 export class ApiError extends Error {
   code: string;
@@ -97,12 +101,16 @@ async function send(
   const voiceRoute = hostedDialogue() ? orgVoicePath.exec(path) : null;
   const voiceWrite =
     voiceRoute && method === (voiceRoute[1] ? "POST" : "PATCH");
+  const adminWrite =
+    (method === "POST" && isAdminGrantPath(path)) ||
+    (method === "PATCH" && isAdminAccountPath(path));
   if (
     READ_ONLY &&
     method !== "GET" &&
     !previewWrite &&
     !libraryWrite &&
-    !voiceWrite
+    !voiceWrite &&
+    !adminWrite
   ) {
     throw new ApiError("This workspace is read-only.", {
       code: "NOT_SUPPORTED",
