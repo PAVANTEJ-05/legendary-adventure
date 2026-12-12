@@ -84,10 +84,10 @@ test("S3 serves private TLS-only audio with scoped origin and no object expirati
       },
       LifecycleConfiguration: {
         Rules: [
-          Match.objectLike({
+          {
+            Status: "Enabled",
             AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
-            ExpirationInDays: absent,
-          }),
+          },
         ],
       },
     },
@@ -484,14 +484,13 @@ for (const memory of [512, 1024]) {
   });
 }
 
-test("512 MB requires an explicit dev account and baseline triggers stay disabled", () => {
+test("512 MB requires an explicit account and baseline triggers stay disabled", () => {
   const reduced = {
     FILM_ASSETS_WORKER_MEMORY_MB: "512",
     FILM_ASSETS_ACCOUNT: "111111111111",
   };
   for (const options of [
     { FILM_ASSETS_ACCOUNT: undefined },
-    { FILM_ASSETS_STAGE: "prod" },
     { FILM_ASSETS_MAINTENANCE_SMOKE: "true" },
   ]) {
     assert.throws(
@@ -521,4 +520,201 @@ test("512 MB requires an explicit dev account and baseline triggers stay disable
   baseline.hasResourceProperties("AWS::Scheduler::Schedule", {
     State: "DISABLED",
   });
+});
+
+test("voice design has a default-off flag that only the API and Worker read", () => {
+  template.hasResourceProperties("AWS::SSM::Parameter", {
+    Name: "/film-assets/dev/config/voice-design-enabled",
+    Type: "String",
+    Value: "false",
+  });
+  const flag = template.getResourceId("AWS::SSM::Parameter", {
+    Properties: { Name: "/film-assets/dev/config/voice-design-enabled" },
+  });
+  const readers = Object.values(template.findResources("AWS::IAM::Policy"))
+    .filter((policy) =>
+      JSON.stringify(policy.Properties.PolicyDocument).includes(
+        `"Ref":"${flag}"`,
+      ),
+    )
+    .flatMap((policy) => policy.Properties.Roles as { Ref: string }[])
+    .map(({ Ref }) => Ref.replace(/[0-9A-F]{8}$/, ""))
+    .sort();
+  assert.deepEqual(readers, ["ApiRole", "WorkerRole"]);
+});
+
+test("voice previews are writable by the Worker and signable by the API on both prefixes", () => {
+  const statements = (name: string) => {
+    const fn = template.getResourceId("AWS::Lambda::Function", {
+      Properties: { FunctionName: `film-assets-dev-${name}` },
+    });
+    const role =
+      template.toJSON().Resources[fn].Properties.Role["Fn::GetAtt"][0];
+    const policy = template.getResourceId("AWS::IAM::Policy", {
+      Properties: { Roles: [{ Ref: role }] },
+    });
+    return template.toJSON().Resources[policy].Properties.PolicyDocument
+      .Statement as {
+      Action: string | string[];
+      Resource: unknown;
+      Condition?: unknown;
+    }[];
+  };
+  const resourcesFor = (name: string, action: string) =>
+    JSON.stringify(
+      statements(name)
+        .filter(({ Action }) => [Action].flat().includes(action))
+        .map(({ Resource }) => Resource),
+    );
+  const variant =
+    /\/org\/\*\/jobs\/\*\/attempts\/\*\/variants\/\*\/sample\.wav"/;
+  const global = /\/global\/voices\/\*\/sample\.wav"/;
+  const attempts = /\/org\/\*\/jobs\/\*\/attempts\/\*"/;
+  assert.match(resourcesFor("api", "s3:GetObject"), variant);
+  assert.match(resourcesFor("api", "s3:GetObject"), global);
+  assert.doesNotMatch(resourcesFor("api", "s3:GetObject"), attempts);
+  for (const action of ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]) {
+    // The attempt wildcard covers variants/{n}/sample.wav.
+    assert.match(resourcesFor("worker", action), attempts);
+    assert.match(resourcesFor("worker", action), global);
+    assert.doesNotMatch(resourcesFor("worker", action), /\/global\/\*"/);
+  }
+  assert.deepEqual(
+    statements("worker").find(({ Action }) => Action === "s3:ListBucket")
+      ?.Condition,
+    { StringLike: { "s3:prefix": ["org/*", "global/voices/*"] } },
+  );
+});
+
+test("voice design failures, purges and keep-alives alarm to SNS from Worker log events", () => {
+  const worker = template.getResourceId("AWS::Lambda::Function", {
+    Properties: { FunctionName: "film-assets-dev-worker" },
+  });
+  const workerGroup =
+    template.toJSON().Resources[worker].Properties.LoggingConfig.LogGroup.Ref;
+  const alerts = template.getResourceId("AWS::SNS::Topic", {
+    Properties: { TopicName: "film-assets-dev-alerts" },
+  });
+  template.resourceCountIs("AWS::Logs::MetricFilter", 4);
+  for (const [metric, event, threshold, period] of [
+    ["VoiceDesignCallFailed", "voice_design_call_failed", 3, 900],
+    ["VoicePurgeFailed", "voice_purge_failed", 2, 3600],
+    ["VoiceKeepaliveFailed", "voice_keepalive_failed", 1, 900],
+    ["VoiceOrphanFound", "voice_orphan_found", 1, 3600],
+  ] as const) {
+    template.hasResourceProperties("AWS::Logs::MetricFilter", {
+      LogGroupName: { Ref: workerGroup },
+      FilterPattern: `{ $.event = "${event}" }`,
+      MetricTransformations: [
+        {
+          MetricNamespace: "FilmAssets/dev",
+          MetricName: metric,
+          MetricValue: "1",
+        },
+      ],
+    });
+    template.hasResourceProperties("AWS::CloudWatch::Alarm", {
+      Namespace: "FilmAssets/dev",
+      MetricName: metric,
+      Statistic: "Sum",
+      Period: period,
+      Threshold: threshold,
+      EvaluationPeriods: 1,
+      ComparisonOperator: "GreaterThanOrEqualToThreshold",
+      TreatMissingData: "notBreaching",
+      AlarmActions: [{ Ref: alerts }],
+    });
+  }
+});
+
+test("an untracked designed voice alarms to SNS within the hour", () => {
+  const alerts = template.getResourceId("AWS::SNS::Topic", {
+    Properties: { TopicName: "film-assets-dev-alerts" },
+  });
+  template.hasResourceProperties("AWS::Logs::MetricFilter", {
+    FilterPattern: '{ $.event = "voice_orphan_found" }',
+    MetricTransformations: [
+      {
+        MetricNamespace: "FilmAssets/dev",
+        MetricName: "VoiceOrphanFound",
+        MetricValue: "1",
+      },
+    ],
+  });
+  template.hasResourceProperties("AWS::CloudWatch::Alarm", {
+    Namespace: "FilmAssets/dev",
+    MetricName: "VoiceOrphanFound",
+    Statistic: "Sum",
+    Period: 3600,
+    Threshold: 1,
+    EvaluationPeriods: 1,
+    ComparisonOperator: "GreaterThanOrEqualToThreshold",
+    TreatMissingData: "notBreaching",
+    AlarmActions: [{ Ref: alerts }],
+  });
+});
+
+test("the Worker routes voice design jobs only when the config opts in", () => {
+  const workerVariables = (t: Template) =>
+    Object.values(t.findResources("AWS::Lambda::Function")).find(
+      (fn) => fn.Properties.FunctionName === "film-assets-dev-worker",
+    )?.Properties.Environment.Variables;
+  const apiVariables = Object.values(
+    template.findResources("AWS::Lambda::Function"),
+  ).find((fn) => fn.Properties.FunctionName === "film-assets-dev-api")
+    ?.Properties.Environment.Variables;
+  assert.equal(workerVariables(template).VOICE_DESIGN_WORKER_ENABLED, "false");
+  assert.equal(apiVariables.VOICE_DESIGN_WORKER_ENABLED, undefined);
+  assert.equal(readConfig({}).voiceDesignWorker, false);
+  const on = readConfig({ FILM_ASSETS_VOICE_DESIGN_WORKER_ENABLED: "true" });
+  assert.equal(on.voiceDesignWorker, true);
+  assert.equal(
+    workerVariables(Template.fromStack(createApp(on).stack))
+      .VOICE_DESIGN_WORKER_ENABLED,
+    "true",
+  );
+  assert.throws(() =>
+    readConfig({ FILM_ASSETS_VOICE_DESIGN_WORKER_ENABLED: "yes" }),
+  );
+});
+
+test("production audio at 512 MB uses separate resources and defaults paid dialogue off", () => {
+  const origin = "https://film.example.com";
+  const { stack } = createApp(
+    readConfig({
+      FILM_ASSETS_STAGE: "prod",
+      FILM_ASSETS_ACCOUNT: "111111111111",
+      FILM_ASSETS_FRONTEND_ORIGIN: origin,
+      FILM_ASSETS_CALLBACK_URL: `${origin}/auth/callback`,
+      FILM_ASSETS_LOGOUT_URL: origin,
+      FILM_ASSETS_PRODUCTION_AUDIO: "true",
+      FILM_ASSETS_WORKER_MEMORY_MB: "512",
+    }),
+  );
+  const template = Template.fromStack(stack);
+  template.hasResourceProperties("AWS::Lambda::Function", {
+    FunctionName: "film-assets-prod-worker",
+    MemorySize: 512,
+    Environment: { Variables: { APP_ENV: "prod", PRODUCTION_AUDIO: "true" } },
+  });
+  template.resourcePropertiesCountIs(
+    "AWS::Lambda::EventSourceMapping",
+    { Enabled: true },
+    2,
+  );
+  template.hasResourceProperties("AWS::Scheduler::Schedule", {
+    State: "ENABLED",
+  });
+  template.hasResourceProperties("AWS::SSM::Parameter", {
+    Name: "/film-assets/prod/config/gemini-dialogue-enabled",
+    Value: "false",
+  });
+  template.hasResourceProperties("AWS::SSM::Parameter", {
+    Name: "/film-assets/prod/config/gemini-dialogue-org",
+    Value: "all",
+  });
+  assert.doesNotMatch(
+    JSON.stringify(template.toJSON()),
+    /film-assets\/dev|film-assets-dev/,
+  );
 });

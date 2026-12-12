@@ -13,6 +13,7 @@ import { ApiError } from "../../../src/common/api-error.js";
 import { transaction } from "../../../src/database/client.js";
 import {
   admitJob,
+  MAX_ACTIVE_JOBS_PER_ORG,
   type AdmissionConfig,
 } from "../../../src/modules/jobs/admission.js";
 import type { AdmissionRequest } from "../../../src/modules/jobs/contracts.js";
@@ -203,8 +204,11 @@ describe("admitJob", () => {
     expect(dispatchSpy).not.toHaveBeenCalled();
   });
 
-  it("AJ-05 a second job waits for the first", async () => {
+  it("AJ-05 a fourth job waits for the first three", async () => {
     const { A, identity, request } = await baseline();
+    // Migration 0023: up to MAX_ACTIVE_JOBS_PER_ORG (3) active jobs per org.
+    for (let i = 1; i < MAX_ACTIVE_JOBS_PER_ORG; i++)
+      await jobRow(OWNER, A, { status: "ACCEPTED" });
     await admit(identity, request);
 
     const error = await rejection(
@@ -216,11 +220,13 @@ describe("admitJob", () => {
     expect(error?.code).toBe("ACTIVE_JOB_LIMIT");
     const state = await money(OWNER, A.org);
     expect(state.wallet).toBe("6 / 4");
-    expect(state.jobs).toHaveLength(1);
+    expect(state.jobs).toHaveLength(MAX_ACTIVE_JOBS_PER_ORG);
   });
 
-  it("AJ-06 two simultaneous submissions with different keys admit one", async () => {
+  it("AJ-06 two simultaneous submissions for the last active slot admit one", async () => {
     const { A, request } = await baseline();
+    for (let i = 1; i < MAX_ACTIVE_JOBS_PER_ORG; i++)
+      await jobRow(OWNER, A, { status: "ACCEPTED" });
     const { app, dispatchSpy } = await routeApp(A);
 
     const results = await Promise.all([
@@ -233,7 +239,7 @@ describe("admitJob", () => {
       "ACTIVE_JOB_LIMIT",
     );
     const state = await money(OWNER, A.org);
-    expect(state.jobs).toHaveLength(1);
+    expect(state.jobs).toHaveLength(MAX_ACTIVE_JOBS_PER_ORG);
     expect(state.wallet).toBe("6 / 4");
     expect(state.ledger.filter((l) => l.kind === "RESERVE")).toHaveLength(1);
     expect(dispatchSpy).toHaveBeenCalledTimes(1);

@@ -34,6 +34,9 @@ export const profileResponse = z.object({
   id: idValue,
   org_id: idValue,
   email: z.email().nullable().optional(),
+  is_admin: z
+    .boolean()
+    .describe("An active platform admin (the same check as the /admin routes)"),
 });
 export const projectResponse = z.object({
   id: idValue,
@@ -71,6 +74,13 @@ export const jobResponse = z.object({
   charged_credits: decimal.nullable(),
   safe_error_code: z.string().nullable(),
   created_at: time,
+  variants: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe("voice_design jobs only: the requested number of variants"),
 });
 export const balanceResponse = z.object({
   available: decimal,

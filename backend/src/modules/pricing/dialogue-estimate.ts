@@ -8,7 +8,13 @@ import {
   normalizeDialogue,
   type DialogueRequest,
 } from "../jobs/dialogue.js";
-import { geminiExpense, geminiRateCard } from "./estimate.js";
+import {
+  designedVoiceModels,
+  geminiExpense,
+  geminiRateCard,
+  isDesignedVoiceId,
+  type DesignedVoice,
+} from "./estimate.js";
 
 export const maxProviderInputTokens = 8192;
 export const maxProviderOutputTokens = 13926;
@@ -30,10 +36,15 @@ export type DialoguePricing = z.infer<typeof dialoguePricing>;
 const exceedsLimit = () =>
   new ApiError(400, "MODEL_INPUT_LIMIT", "Dialogue exceeds model limits");
 
+/**
+ * `designed`: the designed voices find_usable_voice authorized for this org
+ * (resolveDialogueVoices). Any other voice must be in the price's list.
+ */
 export function countableDialogue(
   input: DialogueRequest,
   price: DialoguePricing,
   now = Date.now(),
+  designed: readonly DesignedVoice[] = [],
 ) {
   if (Date.parse(price.gemini.valid_until) <= now)
     throw new ApiError(503, "PRICING_UNAVAILABLE", "Pricing is unavailable");
@@ -56,7 +67,12 @@ export function countableDialogue(
       "INVALID_REQUEST",
       "Dialogue speaker assignments are invalid",
     );
-  if (speakers.some(({ voice_id }) => !price.voices.includes(voice_id)))
+  const usable = (voice: string) =>
+    price.voices.includes(voice) ||
+    (isDesignedVoiceId(voice) &&
+      designedVoiceModels.includes(request.model) &&
+      designed.some((entry) => entry.voice_id === voice));
+  if (speakers.some(({ voice_id }) => !usable(voice_id)))
     throw new ApiError(
       400,
       "VOICE_UNAVAILABLE",
@@ -86,6 +102,24 @@ function freezePlan<T>(value: T): T {
   return value;
 }
 
+/** The designed voices the speakers use, for the snapshot (none: no key). */
+function designedVoicesUsed(
+  request: DialogueRequest,
+  designed: readonly DesignedVoice[],
+) {
+  const used = designed
+    .filter(
+      (entry, index) =>
+        designed.findIndex((other) => other.voice_id === entry.voice_id) ===
+          index &&
+        request.input.speakers.some(
+          (speaker) => speaker.voice_id === entry.voice_id,
+        ),
+    )
+    .map(({ id, voice_id, scope }) => ({ id, voice_id, scope }));
+  return used.length ? { designed_voices: used } : {};
+}
+
 const counterUnavailable = () =>
   new ApiError(503, "TOKEN_COUNT_UNAVAILABLE", "Could not estimate speech");
 
@@ -94,8 +128,9 @@ export function estimateDialogue(
   price: DialoguePricing,
   spokenCounts: readonly number[],
   now = Date.now(),
+  designed: readonly DesignedVoice[] = [],
 ) {
-  const request = countableDialogue(input, price, now);
+  const request = countableDialogue(input, price, now, designed);
   const { turns } = request.input;
   if (spokenCounts.length !== turns.length) throw counterUnavailable();
   let total = 0;
@@ -191,6 +226,7 @@ export function estimateDialogue(
       continuation_minutes: price.limits.continuationMinutes,
       policy: structuredClone(price),
       calls,
+      ...designedVoicesUsed(request, designed),
     },
   });
 }

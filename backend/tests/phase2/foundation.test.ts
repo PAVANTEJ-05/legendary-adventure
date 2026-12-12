@@ -137,8 +137,12 @@ test("concurrent onboarding, bigint API, tenant isolation and recycle-bin lifecy
     });
     const active = await createJob(project, "ACCEPTED");
     await app.delete(path).expect(409);
+    // Migration 0023: up to 3 active jobs per org; the 4th is refused.
+    await createJob(null, "ACCEPTED");
+    await createJob(null, "ACCEPTED");
     await expect(createJob(null, "ACCEPTED")).rejects.toMatchObject({
       code: "23505",
+      constraint: "jobs_active_per_org_limit",
     });
     await control.query(
       "UPDATE jobs SET status='FAILED',finished_at=now(),safe_error_code='GENERATION_FAILED' WHERE id=$1",
@@ -281,11 +285,21 @@ test("installed schema preserves migration-only guards and nullable tenant place
     const indexed =
       await control.query(`SELECT indexname,indexdef FROM pg_indexes WHERE schemaname='public'
       AND indexname IN ('jobs_active_per_org_idx','credit_ledger_one_terminal_uq','assets_purge_due_idx','projects_purge_due_idx')`);
-    expect(indexed.rows).toHaveLength(4);
+    expect(indexed.rows).toHaveLength(3);
+    // 0023 replaced the one-active-job index with a trigger (3 per org) and
+    // the two pricing_rules service CHECKs with a foreign key to services.
     expect(
-      indexed.rows.find((row) => row.indexname === "jobs_active_per_org_idx")
-        ?.indexdef,
-    ).toMatch(/CREATE UNIQUE INDEX/);
+      indexed.rows.find((row) => row.indexname === "jobs_active_per_org_idx"),
+    ).toBeUndefined();
+    const replaced =
+      await control.query(`SELECT conname AS name FROM pg_constraint
+      WHERE conname IN ('pricing_rules_service_unit_fk','pricing_rules_service_check','pricing_rules_unit_matches_service_ck')
+      UNION ALL SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgname='jobs_active_per_org_limit'
+      ORDER BY 1`);
+    expect(replaced.rows.map((row) => row.name)).toEqual([
+      "jobs_active_per_org_limit",
+      "pricing_rules_service_unit_fk",
+    ]);
     const lifecycle =
       await control.query(`SELECT tgname FROM pg_trigger WHERE NOT tgisinternal
       AND tgname IN ('projects_integrity','assets_integrity','jobs_identity','credit_ledger_append_only','admin_audit_append_only')`);

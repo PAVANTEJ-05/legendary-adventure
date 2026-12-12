@@ -31,9 +31,10 @@ vi.mock("../../../src/database/client.js", async (importOriginal) => {
 
 beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
-  db.current = createFakePool().respond(/\busers\b/i, [
-    { id: USER, org_id: ORG, is_active: true },
-  ]);
+  db.current = createFakePool()
+    .respond(/\busers\b/i, [{ id: USER, org_id: ORG, is_active: true }])
+    // /me's is_admin check: not a platform admin.
+    .respond(/platform_admins/i, []);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -101,9 +102,11 @@ test("RC-01 lets a valid access token through and queries the pool once with iss
   const res = await call({ path: "/v1/me", claims: V });
 
   expect(res.status).toBe(200);
-  expect(res.body).toEqual({ id: USER, org_id: ORG });
+  expect(res.body).toEqual({ id: USER, org_id: ORG, is_admin: false });
   // Spec: "fake pool queried once with iss and sub from V" (parameter or literal, any position).
-  expect(db.current!.calls).toHaveLength(1);
+  // The second statement is /me's own is_admin check.
+  expect(db.current!.calls).toHaveLength(2);
+  expect(db.current!.calls[1].text).toMatch(/platform_admins/);
   expect(sentValue(db.current!.calls[0], ISS)).toBe(true);
   expect(sentValue(db.current!.calls[0], "local-owner")).toBe(true);
 });
@@ -262,7 +265,7 @@ test("RC-25 accepts the scope when it is one of several", async () => {
   });
 
   expect(res.status).toBe(200);
-  expect(res.body).toEqual({ id: USER, org_id: ORG });
+  expect(res.body).toEqual({ id: USER, org_id: ORG, is_admin: false });
 });
 
 test("RC-26 refuses a token without the API scope with 403", async () => {
@@ -296,7 +299,7 @@ test("RC-29 honours a custom COGNITO_API_SCOPE", async () => {
   });
 
   expect(res.status).toBe(200);
-  expect(res.body).toEqual({ id: USER, org_id: ORG });
+  expect(res.body).toEqual({ id: USER, org_id: ORG, is_admin: false });
 });
 
 test("RC-31 answers 401, not 403, when both the client and the scope are wrong", async () => {
@@ -322,7 +325,7 @@ test("RC-32 does not recheck expiry and accepts an exp in the past", async () =>
 
   vi.useRealTimers();
   expect(res.status).toBe(200);
-  expect(res.body).toEqual({ id: USER, org_id: ORG });
+  expect(res.body).toEqual({ id: USER, org_id: ORG, is_admin: false });
 });
 
 test("RC-34 touches no database on any 401 or 403 refusal", async () => {
@@ -372,6 +375,7 @@ test("RC-35 keeps claims per request when two handler calls overlap", async () =
     // Which sub was sent: a parameter or a literal, in any position.
     return [rows[sentSub(q)]];
   });
+  db.current!.respond(/platform_admins/i, []);
 
   const [resA, resB] = await Promise.all([
     call({ path: "/v1/me", claims: { ...V, sub: "a" } }),
@@ -379,9 +383,20 @@ test("RC-35 keeps claims per request when two handler calls overlap", async () =
   ]);
 
   // Spec: "Each pool call receives its own sub".
-  expect(db.current!.calls).toHaveLength(2);
-  const subs = db.current!.calls.map(sentSub);
+  const lookups = db.current!.calls.filter(
+    (c) => !/platform_admins/.test(c.text),
+  );
+  expect(lookups).toHaveLength(2);
+  const subs = lookups.map(sentSub);
   expect(subs.sort()).toEqual(["a", "b"]);
-  expect(resA.body).toEqual({ id: rows.a.id, org_id: rows.a.org_id });
-  expect(resB.body).toEqual({ id: rows.b.id, org_id: rows.b.org_id });
+  expect(resA.body).toEqual({
+    id: rows.a.id,
+    org_id: rows.a.org_id,
+    is_admin: false,
+  });
+  expect(resB.body).toEqual({
+    id: rows.b.id,
+    org_id: rows.b.org_id,
+    is_admin: false,
+  });
 });

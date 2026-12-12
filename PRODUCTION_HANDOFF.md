@@ -1,15 +1,38 @@
 # Production handoff
 
-Sydney dev runs routine paid dialogue for the designated test organization. The operator confirmed automatic generation against the deployed API and Worker. Neon, private S3 and CloudWatch readback verified the resulting dev clip and its settlement. Stable-origin browser acceptance and full deployed Phase 4 review remain open. The current production artifact deploys the read-only baseline.
+Use the [production deployment checklist](docs/production-deployment-checklist.md) for required inputs, the full hosted audio release, acceptance and rollback.
+
+## Live production release
+
+`FilmAssets-prod` is deployed in Sydney with a **512 MB Worker**. The isolated production Neon branch has all 23 verified migration hashes and dedicated pooled runtime credentials. The production API health, origin preflight, Cognito configuration, private S3 configuration and Worker maintenance passed. Automatic dialogue is enabled for eligible funded organizations under the **USD 25 UTC monthly application cap**. The shared Gemini project has its own provider quotas across the two stages. The dev CloudFormation timestamp and outputs matched pre-deployment values.
+
+The operator controls the Vercel cutover. Deploy the production-enabled frontend source revision and set these public values on its Production environment.
+
+```dotenv
+NEXT_PUBLIC_AUTH_MODE=cognito
+NEXT_PUBLIC_API_URL=https://27y5949b27.execute-api.ap-southeast-2.amazonaws.com
+NEXT_PUBLIC_AWS_REGION=ap-southeast-2
+NEXT_PUBLIC_COGNITO_USER_POOL_ID=ap-southeast-2_kHkWaOAO2
+NEXT_PUBLIC_COGNITO_CLIENT_ID=60o9d8dqjgrgbqofpt9cqthb2b
+NEXT_PUBLIC_COGNITO_DOMAIN=https://film-assets-prod-371861911846.auth.ap-southeast-2.amazoncognito.com
+NEXT_PUBLIC_PRODUCTION_WORKSPACE=true
+NEXT_PUBLIC_PRODUCTION_ORIGIN=https://legendary-adventure-vercel-xuoj.vercel.app
+```
+
+Remove the dev preview variables from the Production Vercel environment. The new production pool supports email/password. Create the first production account, grant test credits through the operator workflow, and verify hosted sign-in, quote, automatic generation, settlement, WAV and MP3 before widening access. No production jobs or account migration ran during the deployment. [Release evidence](SESSION_LOG.md#2026-12-12--sydney-production-audio-deployment)
+
+## Dev and baseline preparation history
+
+Sydney dev runs routine paid dialogue for all eligible funded organizations. The operator confirmed automatic generation against the deployed API and Worker. Neon, private S3 and CloudWatch readback verified the resulting dev clip and its settlement. A second funded dev organization still needs an authenticated end-to-end check at the hosted origin. The read-only production baseline below was the initial rehearsal.
 
 ## Current checkpoint
 
 | Area | Evidence and next action |
 | --- | --- |
 | Git | The Sydney dialogue deploy used a reviewed working tree based on `d058fb7`. The deployed changes are still in the local working tree. Preserve that diff when preparing the release revision. |
-| AWS Sydney dev | `FilmAssets-dev` completed the updated API, Worker and IAM deployment. Health returned 200. SSM readback confirmed routine dialogue on for the test organization and legacy spending off. The operator identified the custom CloudWatch log groups. [Activation and operator verification](SESSION_LOG.md#2026-12-12--routine-paid-dialogue-in-sydney-dev) |
-| Neon | `phase4-sydney-dev` / `br-dawn-moon-bkbq8opn` has all 23 matching migration hashes through `0022` and the reviewed runtime grants. Pricing ledger version 2 adds the 500-credits/minute dialogue rate and December Standard provider pricing. The existing December application budget is USD 10. The branch expires December 17, 2026 at 07:08:40 UTC. [Migration evidence](SESSION_LOG.md#2026-12-11--live-sydney-dev-database-upgrade) |
-| Frontend | Localhost Cognito app quoted and queued the hosted job. Vercel build remains read-only. Localhost playback and download passed. Hosted OAuth, API and S3 acceptance needs the assigned stable Vercel domain and deployed revision. [Frontend handoff](docs/frontend-auth-handoff.md) |
+| AWS Sydney dev | `FilmAssets-dev` completed the all-funded-organization API and Worker deployment. Health returned 200, hosted estimate CORS passed, and SSM confirmed the `all` scope for routine dialogue with legacy spending off. [Activation and operator verification](SESSION_LOG.md#2026-12-12--hosted-dev-dialogue-for-funded-organizations) |
+| Neon | `phase4-sydney-dev` / `br-dawn-moon-bkbq8opn` has all 23 matching migration hashes through `0022` and the reviewed runtime grants. Pricing ledger version 2 adds the 500-credits/minute dialogue rate and December Standard provider pricing. The shared Sydney dev application budget for December is USD 25. The branch expires December 17, 2026 at 07:08:40 UTC. [Migration evidence](SESSION_LOG.md#2026-12-11--live-sydney-dev-database-upgrade) |
+| Frontend | Localhost quote, generation, playback and download passed. The operator registered `https://legendary-adventure-vercel-xuoj.vercel.app` in Sydney dev Cognito, API Gateway and S3. Hosted API estimate preflight passed. Complete the signed-in browser acceptance checks for the intended release origin. [Frontend handoff](docs/frontend-auth-handoff.md) |
 | Provider and review | Three individually authorized single-voice Sydney jobs completed. The latest charged four credits, metered 581 micro-USD and produced a checksum-verified WAV. Paid AWS controls were reset after execution. Active project tier/RPM/TPM/RPD, Google invoice or credit coverage, paid dialogue, late-cost recording and final deployed review remain open. [Latest smoke evidence](SESSION_LOG.md#2026-12-11--authorized-sydney-single-voice-smoke) |
 
 The previous provider request assertions CP-02 and CP-03 were corrected in [call-the-provider.test.ts](backend/tests/unit/worker/call-the-provider.test.ts). The focused provider and dev-preview suites passed 43 cases. The email change passed six UserInfo tests, three PostgreSQL integration cases, three bundle checks and a hosted browser backfill. The local frontend builds and browser fixture checks passed. Ten CDK assertions and strict offline production synthesis passed.

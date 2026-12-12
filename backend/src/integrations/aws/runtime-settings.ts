@@ -13,6 +13,17 @@ export function deployedDevPreview(env = process.env) {
   );
 }
 
+export function deployedAudioRuntime(env = process.env) {
+  return (
+    deployedDevPreview(env) ||
+    (!!env.AWS_LAMBDA_FUNCTION_NAME &&
+      env.APP_ENV === "prod" &&
+      env.SSM_PARAMETER_PREFIX === "/film-assets/prod" &&
+      env.PRODUCTION_AUDIO === "true" &&
+      env.LOCAL_PHASE2 !== "true")
+  );
+}
+
 type RuntimeParameter =
   | "secrets/database-url"
   | "secrets/job-digest/keyring"
@@ -20,6 +31,7 @@ type RuntimeParameter =
   | "secrets/gemini-count-api-key"
   | "config/live-generation-enabled"
   | "config/gemini-dialogue-enabled"
+  | "config/voice-design-enabled"
   | "config/gemini-preview-job"
   | "config/gemini-dialogue-org";
 
@@ -46,12 +58,18 @@ export async function deployedDialogueEnabled(
   orgId: string,
   read = runtimeParameter,
 ) {
-  if (!deployedDevPreview()) return false;
+  if (!deployedAudioRuntime()) return false;
   const [enabled, cohort] = await Promise.all([
     read("config/gemini-dialogue-enabled"),
     read("config/gemini-dialogue-org"),
   ]);
-  return enabled === "true" && cohort === orgId;
+  return enabled === "true" && (cohort === "all" || cohort === orgId);
+}
+
+// Voice design ships to dev and prod, so it is not tied to the dev preview.
+// Off the deployed Lambda the parameter reads as undefined: disabled.
+export async function deployedVoiceDesignEnabled(read = runtimeParameter) {
+  return (await read("config/voice-design-enabled")) === "true";
 }
 
 let opening: Promise<ReturnType<typeof createPool> | undefined> | undefined;

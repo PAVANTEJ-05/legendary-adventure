@@ -104,6 +104,13 @@ const HIDDEN = [
 ];
 
 // ---- SQL helpers ----
+/** The select list minus the CASE that yields voice_design `variants`. */
+const variantsExpression =
+  /CASE WHEN service='voice_design' AND billing_details->>'schema_version'='3'\s+THEN \(billing_details->>'items'\)::int END AS variants/;
+const withoutVariants = (text: string) => {
+  expect(text).toMatch(variantsExpression);
+  return text.replace(variantsExpression, "");
+};
 const isJob = (c: QueryCall) => /\bjobs\b/i.test(c.text);
 /** Org access query: a select naming memberships (these routes open no transaction). */
 const isOrgAccess = (c: QueryCall) =>
@@ -196,7 +203,10 @@ test("JS-02 One job: hidden columns are never selected", async () => {
   const res = await call({ path: onePath(J3) });
   expect(res.status).toBe(200);
   const [statement] = fake.calls.filter(isJob);
-  const named = HIDDEN.filter((col) => literal(col).test(statement.text));
+  // billing_details is read only to derive voice_design `variants`; it is not returned.
+  const named = HIDDEN.filter((col) =>
+    literal(col).test(withoutVariants(statement.text)),
+  );
   expect(named).toEqual([]);
   // Harness guard only: proves selectList() located the select list (reserved_credits is one of the eight fields).
   expect(selectList(statement)).toMatch(/reserved_credits/i);
@@ -292,7 +302,10 @@ test("JS-14 List: hidden columns are never selected", async () => {
   const res = await call({ path: listPath });
   expect(res.status).toBe(200);
   const [statement] = fake.calls.filter(isJob);
-  const named = HIDDEN.filter((col) => literal(col).test(statement.text));
+  // billing_details is read only to derive voice_design `variants`; it is not returned.
+  const named = HIDDEN.filter((col) =>
+    literal(col).test(withoutVariants(statement.text)),
+  );
   expect(named).toEqual([]);
   // Harness guard only: proves selectList() located the select list (reserved_credits is one of the eight fields).
   expect(selectList(statement)).toMatch(/reserved_credits/i);

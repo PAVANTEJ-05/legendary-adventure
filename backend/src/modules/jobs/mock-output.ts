@@ -10,6 +10,7 @@ import {
 import { positiveDecimal } from "./contracts.js";
 import { inspectNativeWav, maxNativeWavBytes } from "../audio/native-wav.js";
 import { generationUsage } from "./mock-execution.js";
+import { recordDesignedVoiceUse } from "../../services/voice-design/resolve-voice.js";
 
 export type OutputStore = {
   put(key: string, bytes: Buffer, contentType: string): Promise<void>;
@@ -55,10 +56,15 @@ export async function processMockOutput(
   writeAttemptId?: string,
   original?: Buffer,
 ) {
-  const { claim, reserved } = (
-    await pool.query<{ claim: unknown; reserved: string }>(
+  const { claim, reserved, designed_voices } = (
+    await pool.query<{
+      claim: unknown;
+      reserved: string;
+      designed_voices?: unknown;
+    }>(
       `SELECT claim_mock_output($1,$2,$3) AS claim,
-        (SELECT reserved_credits::text FROM jobs WHERE id=$1) AS reserved`,
+        (SELECT reserved_credits::text FROM jobs WHERE id=$1) AS reserved,
+        (SELECT billing_details->'designed_voices' FROM jobs WHERE id=$1) AS designed_voices`,
       [jobId, writeAttemptId ?? null, leaseSeconds],
     )
   ).rows[0];
@@ -123,7 +129,15 @@ export async function processMockOutput(
         [...identity, verified.bytes, verified.sha256, duration],
       )
     ).rows[0];
-    return settled ? "completed" : "skipped";
+    if (!settled) return "skipped";
+    if (designed_voices)
+      await recordDesignedVoiceUse(
+        pool,
+        jobId,
+        evidence.org_id,
+        designed_voices,
+      );
+    return "completed";
   } finally {
     await pool.query("SELECT release_mock_output_claim($1,$2,$3)", identity);
   }

@@ -297,3 +297,61 @@ test.each(["timeout", "oversize"] as const)(
     }
   },
 );
+
+test("sends a designed voice that admission recorded in the snapshot", async () => {
+  const { send, posted } = fixture(response(native.toString("base64")));
+  const designed = {
+    ...selection,
+    input: { ...selection.input, voice_id: "voice_abc123" },
+    designed_voices: [
+      {
+        id: "00000000-0000-4000-8000-0000000000d1",
+        voice_id: "voice_abc123",
+        scope: "GLOBAL",
+      },
+    ],
+  };
+  await expect(geminiTts("fixture", send)(designed)).resolves.toMatchObject({
+    kind: "confirmed",
+    wav: native,
+  });
+  expect(posted).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      generation_config: {
+        speech_config: [{ voice: "voice_abc123" }],
+        max_output_tokens: 250,
+      },
+    }),
+  );
+});
+
+test("refuses a designed voice the snapshot does not record, without sending", async () => {
+  const { send, posted } = fixture(response(native.toString("base64")));
+  const voice = { ...selection.input, voice_id: "voice_abc123" };
+  for (const snapshot of [
+    { ...selection, input: voice },
+    {
+      ...selection,
+      input: voice,
+      estimation_policy: {
+        ...selection.estimation_policy,
+        voices: ["Kore", "voice_abc123"],
+      },
+    },
+    {
+      ...selection,
+      input: voice,
+      designed_voices: [
+        {
+          id: "00000000-0000-4000-8000-0000000000d1",
+          voice_id: "voice_other",
+        },
+      ],
+    },
+    { ...selection, input: { ...selection.input, voice_id: "bad voice!" } },
+  ])
+    await expect(geminiTts("fixture", send)(snapshot)).resolves.toEqual({
+      kind: "rejected",
+    });
+  expect(posted).not.toHaveBeenCalled();
+});

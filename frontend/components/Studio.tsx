@@ -253,7 +253,8 @@ export default function Studio() {
       stopAll();
       resetProjects();
       try {
-        await Promise.all([loadBalance(), loadProjects()]);
+        // The catalog is per organization (GET /v1/orgs/:orgId/catalog).
+        await Promise.all([loadCatalog(), loadBalance(), loadProjects()]);
       } catch (err) {
         errorToast(err);
       }

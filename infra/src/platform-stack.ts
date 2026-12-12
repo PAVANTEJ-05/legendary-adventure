@@ -37,6 +37,7 @@ export class PlatformStack extends Stack {
   ) {
     super(scope, id, props);
     const { stage } = config;
+    const audioRuntime = config.phase4DevPreview || config.productionAudio;
     const name = `film-assets-${stage}`;
     const retainInProd =
       stage === "prod" ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY;
@@ -112,6 +113,7 @@ export class PlatformStack extends Stack {
       PROVIDER_MODE: "mock",
       LIVE_GENERATION_ENABLED: "false",
       PHASE4_DEV_PREVIEW: String(config.phase4DevPreview),
+      ...(config.productionAudio ? { PRODUCTION_AUDIO: "true" } : {}),
       S3_BUCKET_NAME: bucket.bucketName,
       SQS_QUEUE_URL: generation.queueUrl,
       SSM_PARAMETER_PREFIX: parameterPrefix,
@@ -120,19 +122,28 @@ export class PlatformStack extends Stack {
       parameterName: `${parameterPrefix}/config/live-generation-enabled`,
       stringValue: "false",
     });
+    // Voice design stays off until the operator flips this per environment.
+    const voiceDesignEnabled = new ssm.StringParameter(
+      this,
+      "VoiceDesignEnabled",
+      {
+        parameterName: `${parameterPrefix}/config/voice-design-enabled`,
+        stringValue: "false",
+      },
+    );
     const previewJob = config.phase4DevPreview
       ? new ssm.StringParameter(this, "GeminiPreviewJob", {
           parameterName: `${parameterPrefix}/config/gemini-preview-job`,
           stringValue: "disabled",
         })
       : undefined;
-    const previewDialogueOrg = config.phase4DevPreview
+    const previewDialogueOrg = audioRuntime
       ? new ssm.StringParameter(this, "GeminiDialogueOrg", {
           parameterName: `${parameterPrefix}/config/gemini-dialogue-org`,
-          stringValue: "disabled",
+          stringValue: config.productionAudio ? "all" : "disabled",
         })
       : undefined;
-    const previewDialogueEnabled = config.phase4DevPreview
+    const previewDialogueEnabled = audioRuntime
       ? new ssm.StringParameter(this, "GeminiDialogueEnabled", {
           parameterName: `${parameterPrefix}/config/gemini-dialogue-enabled`,
           stringValue: "false",
@@ -194,34 +205,44 @@ export class PlatformStack extends Stack {
         ...settings,
         SQS_GENERATION_ARN: generation.queueArn,
         SQS_DLQ_ARN: deadLetter.queueArn,
+        VOICE_DESIGN_WORKER_ENABLED: String(config.voiceDesignWorker),
       },
     });
     generation.grantSendMessages(api);
     generation.grantSendMessages(worker);
+    // Voice previews: org variants under the attempt prefix, global voices
+    // under their own prefix. The API only signs GETs for them.
+    const variantSample = "org/*/jobs/*/attempts/*/variants/*/sample.wav";
+    const globalSample = "global/voices/*/sample.wav";
     api.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["s3:GetObject"],
         resources: [
           bucket.arnForObjects("org/*/jobs/*/attempts/*/original.wav"),
+          bucket.arnForObjects(variantSample),
+          bucket.arnForObjects(globalSample),
         ],
       }),
     );
     worker.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
-        resources: [bucket.arnForObjects("org/*/jobs/*/attempts/*")],
+        resources: [
+          bucket.arnForObjects("org/*/jobs/*/attempts/*"),
+          bucket.arnForObjects(globalSample),
+        ],
       }),
     );
     worker.addToRolePolicy(
       new iam.PolicyStatement({
         actions: ["s3:ListBucket"],
         resources: [bucket.bucketArn],
-        conditions: config.phase4DevPreview
+        conditions: audioRuntime
           ? undefined
-          : { StringLike: { "s3:prefix": ["org/*"] } },
+          : { StringLike: { "s3:prefix": ["org/*", "global/voices/*"] } },
       }),
     );
-    if (previewJob) {
+    if (audioRuntime) {
       worker.addToRolePolicy(
         new iam.PolicyStatement({
           actions: ["s3:GetBucketVersioning"],
@@ -232,7 +253,7 @@ export class PlatformStack extends Stack {
         new iam.PolicyStatement({
           actions: ["ssm:GetParameter"],
           resources: [
-            previewJob.parameterArn,
+            ...(previewJob ? [previewJob.parameterArn] : []),
             this.formatArn({
               service: "ssm",
               resource: "parameter",
@@ -283,11 +304,17 @@ export class PlatformStack extends Stack {
       worker.addToRolePolicy(dialogueSettings);
     }
     readSecrets(worker, ["database-url", "gemini-api-key"]);
+    const voiceDesignSettings = new iam.PolicyStatement({
+      actions: ["ssm:GetParameter"],
+      resources: [voiceDesignEnabled.parameterArn],
+    });
+    api.addToRolePolicy(voiceDesignSettings);
+    worker.addToRolePolicy(voiceDesignSettings);
     topic.grantPublish(worker);
     const mapping = {
       batchSize: 1,
       maxConcurrency: 2,
-      enabled: config.phase4DevPreview,
+      enabled: audioRuntime,
     };
     worker.addEventSource(new SqsEventSource(generation, mapping));
     worker.addEventSource(new SqsEventSource(deadLetter, mapping));
@@ -327,10 +354,7 @@ export class PlatformStack extends Stack {
     new scheduler.CfnSchedule(this, "Maintenance", {
       name: `${name}-maintenance`,
       groupName: group.ref,
-      state:
-        config.maintenanceSmoke || config.phase4DevPreview
-          ? "ENABLED"
-          : "DISABLED",
+      state: config.maintenanceSmoke || audioRuntime ? "ENABLED" : "DISABLED",
       scheduleExpression: "rate(15 minutes)",
       flexibleTimeWindow: { mode: "OFF" },
       target: {
@@ -411,7 +435,7 @@ export class PlatformStack extends Stack {
       group: group.ref,
       stage,
       topic,
-      maintenanceActive: config.phase4DevPreview,
+      maintenanceActive: audioRuntime,
     });
     if (config.githubRepo)
       configureDeploymentRole(this, config.githubRepo, stage, qualifier);

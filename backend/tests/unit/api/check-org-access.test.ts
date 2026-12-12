@@ -109,7 +109,8 @@ test("OA-01 does not check org access on /v1/me", async () => {
   const res = await call({ path: "/v1/me" });
 
   expect(res.status).toBe(200);
-  expect(kinds(fake.calls)).toEqual(["lookup"]);
+  // The lookup and is_admin's platform-admin check; no membership query.
+  expect(kinds(fake.calls)).toEqual(["lookup", "platform_admins"]);
 });
 
 test("OA-03 does not check org access on admin routes", async () => {

@@ -115,6 +115,7 @@ type Version = {
   msPerToken: number | null;
   cost: number;
   reason: string;
+  policy?: Record<string, unknown>; // pricing_rule_ledger.estimation_policy
 };
 type Rule = {
   id: string;
@@ -158,12 +159,20 @@ const RULES = {
   voice: {
     id: id(4, 3),
     service: "voice_design",
-    provider: "mock",
-    model: "mock-voice",
+    provider: "gemini",
+    model: "gemini-3.8-flash-tts",
     unit: "PER_ITEM",
-    enabled: false,
+    enabled: false, // until the operator enables voice design
     versions: [
-      { credits: 12, msPerToken: null, cost: 20_000, reason: "Launch price" },
+      {
+        credits: 1200, // per created voice sample
+        msPerToken: null,
+        cost: 20_000, // placeholder: Google publishes no creation price
+        reason: "Launch price: 1200 credits per voice sample",
+        // Variants per design job; provider slots our DB may fill (the
+        // Google project limit, less voices made outside this database).
+        policy: { max_items: 3, voice_provider_slots: 200 },
+      },
     ],
   },
   bgm: {
@@ -309,7 +318,7 @@ const JOBS: JobSpec[] = [
   },
   {
     n: 5,
-    what: "COMPLETED voice design: flat 12 credits. Its asset is a VOICE (sample audio + provider id), not a clip",
+    what: "COMPLETED voice design: 1200 credits for one sample. Its asset is a VOICE (sample audio + provider id), not a clip",
     org: O.ravi,
     by: U.ravi,
     project: null,
@@ -645,6 +654,7 @@ try {
           outputMsPerInputToken: v.msPerToken,
           providerCostMicroUsdPerUnit: BigInt(v.cost),
           reason: v.reason,
+          estimationPolicy: v.policy ?? null,
           createdBy: U.asha,
           createdAt: i === 0 ? at(-60 * DAY) : at(-10 * DAY), // v2 arrived 10 days ago
         });
@@ -688,7 +698,8 @@ try {
     };
 
     // 6. Grants (Meena gets none: the "0 credits" case) ---------------------------------------
-    await grant(O.ravi, 100, at(-45 * DAY));
+    // 1288 = 100 + 1188: job 5 now costs 1200 (was 12), so Ravi's balance is unchanged.
+    await grant(O.ravi, 1288, at(-45 * DAY));
     await grant(O.team, 200, at(-27 * DAY));
     await grant(O.asha, 50, at(-40 * DAY));
     await grant(O.dev, 20, at(-40 * DAY));

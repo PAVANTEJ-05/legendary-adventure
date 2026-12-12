@@ -11,6 +11,7 @@ export default function SystemDialogs() {
   const promptRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const okRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (
@@ -20,7 +21,7 @@ export default function SystemDialogs() {
     ) {
       confirmRef.current.returnValue = "";
       confirmRef.current.showModal();
-      okRef.current?.focus();
+      (req.focus === "cancel" ? cancelRef : okRef).current?.focus();
     }
     if (
       req?.kind === "prompt" &&
@@ -43,6 +44,7 @@ export default function SystemDialogs() {
         id="confirm"
         className="small"
         aria-labelledby="confirm-title"
+        aria-describedby="confirm-text"
         ref={confirmRef}
         onClick={backdrop}
         onClose={() => {
@@ -58,9 +60,20 @@ export default function SystemDialogs() {
           </div>
           <div className="dialog-body">
             <p id="confirm-text">{req?.kind === "confirm" ? req.text : ""}</p>
+            {req?.kind === "confirm" && req.list.length ? (
+              <ul
+                className="hint"
+                id="confirm-list"
+                style={{ margin: "10px 0 0", paddingLeft: "20px" }}
+              >
+                {req.list.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            ) : null}
           </div>
           <div className="dialog-foot">
-            <button className="btn" value="cancel">
+            <button className="btn" value="cancel" ref={cancelRef}>
               Cancel
             </button>
             <button

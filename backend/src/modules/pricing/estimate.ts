@@ -12,7 +12,24 @@ import {
 
 const nonnegativeDecimal = z.union([z.literal("0"), positiveDecimal]);
 export const geminiModel = "gemini-3.8-flash-tts";
-const geminiVoices = ["Kore"] as const;
+/** Built-in Gemini voices a single-voice TTS job may use. */
+export const geminiVoices: readonly string[] = ["Kore"];
+/** Models that accept a designed voice (`voice_...`) in speech_config. */
+export const designedVoiceModels: readonly string[] = [
+  geminiModel,
+  "gemini-3.8-flash-lite-tts",
+];
+export const isDesignedVoiceId = (voice: string) => voice.startsWith("voice_");
+/**
+ * A designed voice that find_usable_voice authorized at admission: `id` is
+ * the voices row, `voice_id` the provider id. Persisted in the pricing
+ * snapshot as `designed_voices`, so the Worker never decides again.
+ */
+export type DesignedVoice = {
+  id: string;
+  voice_id: string;
+  scope: "ORG" | "GLOBAL";
+};
 export const geminiRateCard = z.strictObject({
   input_micro_usd_per_million: positiveDecimal,
   output_micro_usd_per_million: positiveDecimal,
@@ -53,7 +70,11 @@ export function checkedPrice(row: unknown): Price {
 const ceil = (value: bigint, divisor: bigint) =>
   (value + divisor - 1n) / divisor;
 
-export function estimateCredits(input: EstimateRequest["input"], price: Price) {
+export function estimateCredits(
+  input: EstimateRequest["input"],
+  price: Price,
+  designed?: DesignedVoice,
+) {
   const policy = price.estimation_policy;
   const rates = policy.gemini;
   if (
@@ -63,10 +84,15 @@ export function estimateCredits(input: EstimateRequest["input"], price: Price) {
       Date.parse(rates.valid_until) <= Date.now())
   )
     throw new ApiError(503, "PRICING_UNAVAILABLE", "Pricing is unavailable");
+  const designedVoice =
+    designed?.voice_id === input.voice_id &&
+    isDesignedVoiceId(input.voice_id) &&
+    price.provider === "gemini" &&
+    designedVoiceModels.includes(price.model);
   if (
-    !policy.voices.includes(input.voice_id) ||
-    (price.provider === "gemini" &&
-      !geminiVoices.some((voice) => voice === input.voice_id))
+    !designedVoice &&
+    (!policy.voices.includes(input.voice_id) ||
+      (price.provider === "gemini" && !geminiVoices.includes(input.voice_id)))
   )
     throw new ApiError(
       400,
@@ -133,6 +159,17 @@ export function estimateCredits(input: EstimateRequest["input"], price: Price) {
       estimated_input_units: inputUnits.toString(),
       estimated_output_ms: outputMs.toString(),
       estimated_provider_micro_usd: providerEstimate.toString(),
+      ...(designedVoice && designed
+        ? {
+            designed_voices: [
+              {
+                id: designed.id,
+                voice_id: designed.voice_id,
+                scope: designed.scope,
+              },
+            ],
+          }
+        : {}),
     },
   };
 }

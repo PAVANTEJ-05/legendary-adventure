@@ -16,9 +16,10 @@ import {
   sendDeployedGeneration,
 } from "../integrations/aws/local-generation-queue.js";
 import {
-  deployedDevPreview,
+  deployedAudioRuntime,
   deployedDialogueEnabled,
   deployedPool,
+  deployedVoiceDesignEnabled,
   runtimeParameter,
 } from "../integrations/aws/runtime-settings.js";
 import {
@@ -44,7 +45,7 @@ async function openAdmission(): Promise<AdmissionConfig | undefined> {
   const local =
     process.env.LOCAL_PHASE2 === "true" &&
     !process.env.AWS_LAMBDA_FUNCTION_NAME;
-  if (!local && !deployedDevPreview()) return undefined;
+  if (!local && !deployedAudioRuntime()) return undefined;
   const settings = admissionSettings.safeParse(process.env);
   if (!settings.success) return undefined;
   try {
@@ -110,6 +111,21 @@ const openPreviewDialogue: NonNullable<
   }
 };
 
+/**
+ * Deployed (on Lambda, not the local stack): a new voice_design job needs the
+ * config/voice-design-enabled flag; an unreadable flag counts as off. Locally
+ * the pricing rule's enabled flag alone decides, so this is undefined there.
+ */
+export function deployedServiceGate(
+  env: NodeJS.ProcessEnv = process.env,
+  enabled: () => Promise<boolean> = () => deployedVoiceDesignEnabled(),
+): Phase2Dependencies["serviceEnabled"] {
+  if (!env.AWS_LAMBDA_FUNCTION_NAME || env.LOCAL_PHASE2 === "true")
+    return undefined;
+  return async (service) =>
+    service !== "voice_design" || (await enabled().catch(() => false));
+}
+
 const proxy = serverlessExpress({
   app: createApp(undefined, {
     currentClaims: () =>
@@ -122,9 +138,10 @@ const proxy = serverlessExpress({
     resolveEmail: cognitoEmail(process.env.COGNITO_DOMAIN),
     admission: openAdmission,
     dialogue: localDialogue(process.env),
-    openDialogue: deployedDevPreview() ? openPreviewDialogue : undefined,
+    openDialogue: deployedAudioRuntime() ? openPreviewDialogue : undefined,
+    serviceEnabled: deployedServiceGate(),
     dispatch: async (pool, org_id, job_id, kind) => {
-      const deployed = deployedDevPreview();
+      const deployed = deployedAudioRuntime();
       const local =
         process.env.LOCAL_PHASE2 === "true" &&
         !process.env.AWS_LAMBDA_FUNCTION_NAME;

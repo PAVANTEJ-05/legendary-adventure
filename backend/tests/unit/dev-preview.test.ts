@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import {
   deployedDevPreview,
+  deployedAudioRuntime,
   deployedDialogueEnabled,
   previewGemini,
 } from "../../src/integrations/aws/runtime-settings.js";
@@ -32,7 +33,10 @@ test("fail closed outside explicitly enabled deployed dev", async () => {
 
 test.each([
   ["true", job, true],
+  ["true", "all", true],
+  ["false", "all", false],
   ["false", job, false],
+  ["true", "a5ad1352-1123-4d4b-8f01-00159f0a399b", false],
   ["true", "disabled", false],
 ])(
   "dialogue uses the persistent dev flag and current organization",
@@ -69,6 +73,24 @@ test("does not load credentials with spending off or for a different job", async
   expect(other.mock.calls).toEqual([
     ["config/live-generation-enabled"],
     ["config/gemini-preview-job"],
+  ]);
+});
+
+test("production runtime uses only the production dialogue gate and never the legacy selector", async () => {
+  previewEnvironment();
+  vi.stubEnv("APP_ENV", "prod");
+  vi.stubEnv("PRODUCTION_AUDIO", "true");
+  expect(deployedAudioRuntime()).toBe(false);
+  vi.stubEnv("SSM_PARAMETER_PREFIX", "/film-assets/prod");
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce("true")
+    .mockResolvedValueOnce("all");
+  await expect(deployedDialogueEnabled(job, read)).resolves.toBe(true);
+  await expect(previewGemini(job, read)).resolves.toBeUndefined();
+  expect(read.mock.calls).toEqual([
+    ["config/gemini-dialogue-enabled"],
+    ["config/gemini-dialogue-org"],
   ]);
 });
 

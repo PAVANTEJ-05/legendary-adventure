@@ -58,3 +58,55 @@ For reconciliation, capture the project's billing reporting window, timezone, Ge
 The single successful sample does not verify the provider's 250-token limit, account quotas, billing match, latency distribution, lost-response recovery, SDK behavior or deployed Worker performance. Keep those checks open. Local API verification uses the [mock walkthrough](api-developer-guide.md).
 
 The operator deferred invoice matching for local integration. A second, separately authorized request went through the Worker and signed emulator flow, producing an original WAV and a settled job. The [Phase 4 emulator evidence](plans/phase-4-gemini-tts.md#signed-api-and-emulator-evidence) records the request's usage and rate-card expense separately from invoice evidence.
+
+## Gemini Voice design — live sample 2026-12-12
+
+The operator authorized exactly one paid `voices.create` call on the dev key, run once through `backend/scripts/gemini-voice-design-spike.mjs` (direct REST, no retry, 60 s deadline). The sample and the evidence JSON are saved outside the repository.
+
+| Evidence | Observation |
+| --- | --- |
+| Request | `POST /v1beta/voices`, `store: true`, `type: "prompted"`, model `gemini-3.8-flash-tts`, `en-IN`, female, synthetic narrator description. HTTP 200 in 16,403 ms |
+| Response | `id` (`voice_…`), `model` (`models/gemini-3.8-flash-tts`), `type`, `display_name`, `gender`, `language_code`, `prompted.input`, `expire_time`, `sample_audio {mime_type, data}`, `usage` |
+| Expiry | `expire_time` = creation + exactly 1 year (2027-12-12T03:20:05Z) |
+| Sample | `audio/wav`, 1,207,760 bytes, 25.000 s, PCM s16le, mono, 24,000 Hz. Chunks: `fmt ` 16, `data` 1,200,000, `C2PA` 7,708 (same provenance chunk as TTS). `ffprobe` confirmed the format |
+| SHA-256 | `365e85984c80121d1da62754ab0627fd50b70ca7b7ab42a35974aa0f997e47ea`, matched after writing |
+| Usage | 191 input, 625 output (= 25 s × 25 tokens/s), 79 thought, 0 cached, 816 total tokens. Modality breakdowns are also returned |
+| Expense estimate | (output + thought) at the output rate, plus input at the input rate: about USD 0.0064 at the December 2026 Standard rates ($0.50 / $9), or USD 0.0129 at the January 2027 rates ($1 / $18). Actual billed expense is pending invoice matching |
+
+Price check: the operator's price is 1200 credits (₹12) per sample. At the January 2027 rates and an assumed ₹88/USD, the estimated provider cost is about ₹1.13 (≈113 credits) per sample. Whether thought tokens bill at the audio-output rate is unverified, so the estimate counts them at that rate as a ceiling.
+
+Not verified by this call: whether different calls with the same prompt give distinct voices, `voices.list`/`get`/`delete` behaviour, whether `voices.get` refreshes the 1-year TTL, rate limits, and behaviour after a timeout. The created voice was kept on Google (1 of 200 project slots), as the operator chose.
+
+## Gemini Voice design — list, get, delete 2026-12-12
+
+The operator authorized `voices.list`, `voices.get` and `voices.delete` calls only, with no creates. Each call below ran once, in order, through `backend/scripts/gemini-voice-design-spike.mjs` (`--list`, `--get`, `--delete`), with no retries. The target was the voice from the live sample above, `voice_k51uwnhqgsto`, created 2026-12-12T03:20:05Z with `expire_time` `2027-12-12T03:20:05.550969428Z`.
+
+| # | Call | HTTP | Latency | Observation |
+| --- | --- | --- | --- | --- |
+| 1 | `GET /v1beta/voices` | 200 | 523 ms | 50 voices on page 1 (30 `prompted` project voices, then `prebuilt` voices sorted by id) plus `next_page_token` (snake_case). Target listed with `expire_time` unchanged. No `sample_audio` on any entry. Entry fields: `id`, `model`, `type`, `display_name`, `expire_time`, `gender`, `language_code`, `prompted.input` |
+| 2 | `GET /v1beta/voices/voice_k51uwnhqgsto` | 200 | 924 ms | `expire_time` unchanged. Includes `sample_audio {mime_type, data}`, 1,207,760 bytes decoded, the same size as the create response |
+| 3 | `DELETE /v1beta/voices/voice_k51uwnhqgsto` | 200 | 2,747 ms | Body `{}` |
+| 4 | `GET /v1beta/voices/voice_k51uwnhqgsto` | 404 | not recorded (error path) | `{"error":{"code":404,"message":"The voice was not found or the caller does not have permission to access it.","status":"NOT_FOUND"}}` |
+| 5 | `GET /v1beta/voices` | 200 | 508 ms | Target gone immediately. 29 `prompted` voices. The page still held 50 entries, with one more prebuilt voice filling the page. No other `expire_time` changed between calls 1 and 5 |
+
+Findings:
+
+- **TTL:** neither list nor get moved `expire_time`, so reading a voice does not refresh the 1-year expiry. Whether TTS use refreshes it was not tested. In call 1, some older project voices have an `expire_time` later than their siblings from the same batch, for example `Ember 2` at 2027-12-07T09:17Z against `Ember 1` and `Ember 3` at 2027-12-06T05:38Z. Something extended those voices on 2026-12-07. A synthesis or update is plausible but unverified.
+- **Audio:** list omits `sample_audio`; get returns it in full. A UI that needs the preview has to call get per voice or store the WAV at creation.
+- **Pagination:** list mixes project voices with prebuilt voices, and the default page size is 50. Counting project slots means filtering on `type: "prompted"` across all pages.
+- **Delete:** delete returns 200 with `{}`, not 204, and takes effect at once for both get and list. Page 1 now shows 29 prompted voices. Later pages were not read, but prompted voices appear to sort before prebuilt ones.
+
+## Gemini Voice design — documentation and forum research 2026-12-12
+
+Official documentation:
+- **TTL.** `expire_time` is output-only. It "is extended when the voice is used for speech synthesis or as a `base_voice`" ([voices reference](https://aistudio.google.com/api-reference/voices.md)). The 1-year window "resets each time the voice is actively used", and inactive voices are deleted automatically ([speech generation](https://aistudio.google.com/docs/speech-generation)). There is no extend, patch or TTL method. A Google reply on the [developer forum](https://discuss.ai.google.dev/t/designed-voices-voice-expire-after-1-year-is-there-any-way-to-keep-or-recreate-one/184899) (Oct 2026) confirms that synthesis resets `expire_time` to one year from that moment and that GETs do not. That matches the live list and get check above.
+- **`base_voice`.** Optional, under `voice.prompted`. It takes a prebuilt name (e.g. `Puck`) or a stored `voice_…` id, and `input` then describes changes relative to the base. Other optional `voice` fields: `region_code`, `accent`, `persona`, `context`, `pitch` (low, medium or high) and `description` ([create voice](https://aistudio.google.com/api-reference/voices/create-voice.md)).
+- **Errors.** Documented errors are `RESOURCE_EXHAUSTED` (stored-voice quota, or per-minute creation quota per the Cloud docs) and `INVALID_ARGUMENT` (prompted without `store: true`). 4xx and 5xx responses are not billed but count against quota ([billing](https://aistudio.google.com/docs/billing.md)). The Cloud docs say get, list and delete are not billed.
+
+Timeouts: create returns the voice directly and has no `request_id` or idempotency key. Whether a voice is still created after a client timeout is not documented, and no forum reports were found. The SDKs auto-retry timeouts ([troubleshooting](https://aistudio.google.com/docs/troubleshooting.md)), which could create duplicates. Design consequences:
+- use direct REST with no automatic retry and a generous deadline (the Cloud sample uses 60 s);
+- give each call a unique `display_name`;
+- after an ambiguous outcome, find the voice with `list` before deciding whether to retry;
+- delete duplicates.
+
+Known issues reported on the forum (Oct 2026): designed voices drift in long narration ([thread](https://discuss.ai.google.dev/t/gemini-3-8-tts-voice-consistency-issue/186103)), and custom voices don't work with `gemini-3.8-live`.

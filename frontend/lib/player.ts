@@ -31,10 +31,18 @@ export async function assetUrl(assetId: string): Promise<string> {
   return url;
 }
 
-/** Fetch an asset's bytes, getting a new signed URL once if the first one has expired. */
-export async function fetchAsset(assetId: string) {
+/** A fresh signed URL for a designed voice's sample (the voice's server id). */
+export async function voiceSampleUrl(voiceId: string): Promise<string> {
+  const { url } = await api(
+    orgPath(`/voices/${encodeURIComponent(voiceId)}/preview-url`),
+  );
+  return url;
+}
+
+/** Fetch a signed file, getting a new signed URL once if the first one has expired. */
+async function fetchSigned(signedUrl: () => Promise<string>) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const resp = await fetch(await assetUrl(assetId));
+    const resp = await fetch(await signedUrl());
     if (resp.ok) return resp;
     if (resp.status !== 403 || attempt)
       throw new ApiError(`Could not load audio (status ${resp.status}).`, {
@@ -43,6 +51,10 @@ export async function fetchAsset(assetId: string) {
   }
   throw new ApiError("Could not load audio.");
 }
+
+/** Fetch an asset's bytes, getting a new signed URL once if the first one has expired. */
+export const fetchAsset = (assetId: string) =>
+  fetchSigned(() => assetUrl(assetId));
 
 export function downloadBlob(blob: Blob, filename: string) {
   const href = URL.createObjectURL(blob);
@@ -69,16 +81,21 @@ export async function downloadAsset(assetId: string, filename: string) {
 export async function loadAudio({
   assetId,
   src,
+  voiceSample,
 }: {
   assetId?: string | null;
   src?: string | null;
+  voiceSample?: string | null;
 }) {
-  const key = (assetId || src) as string;
+  const key = (assetId ||
+    (voiceSample ? `voice:${voiceSample}` : src)) as string;
   if (peakCache.has(key)) return peakCache.get(key)!;
   const promise = (async (): Promise<Loaded> => {
     const resp = assetId
       ? await fetchAsset(assetId)
-      : await fetch(src as string);
+      : voiceSample
+        ? await fetchSigned(() => voiceSampleUrl(voiceSample))
+        : await fetch(src as string);
     if (!resp.ok)
       throw new ApiError(`Could not load audio (status ${resp.status}).`, {
         status: resp.status,

@@ -239,7 +239,14 @@ const MESSAGES: Record<string, string> = {
   ORG_SUSPENDED: "This account is suspended. Contact support.",
   FORBIDDEN: "You don't have access to this, or it no longer exists.",
   NOT_FOUND: "You don't have access to this, or it no longer exists.",
-  ACTIVE_JOB_EXISTS: "A generation is already running in this workspace.",
+  ACTIVE_JOB_EXISTS:
+    "This workspace already has as many generations running as it can. Try again when one finishes.",
+  ORG_VOICE_LIMIT:
+    "Your workspace has reached its voice limit. Delete voices to make room; voices in Trash count until they are deleted.",
+  VOICE_READ_ONLY: "Studio voices are read-only.",
+  SERVICE_DISABLED: "Voice design is turned off right now.",
+  PROVIDER_VOICE_LIMIT:
+    "Voice design is at capacity right now. Try again later.",
   IDEMPOTENCY_CONFLICT: "Something changed. Please try again.",
   MODEL_DISABLED: "This model is unavailable right now.",
   PRICING_UNAVAILABLE: "No active pricing is available for this model.",

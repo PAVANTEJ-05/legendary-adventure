@@ -86,6 +86,7 @@ clips), clip titles, and project trash (`DELETE` on a project).
 | `lib/org.ts` | `/v1/me`, current organization, per-user and per-org storage |
 | `lib/bus.ts` | Events between pages (`useOn` in components) |
 | `lib/catalog.ts`, `lib/jobs.ts`, `lib/credits.ts`, `lib/projects.ts`, `lib/voices.ts` | Data and state per area |
+| `lib/design.ts` | Voice design rules: catalog limits, form checks, the estimate line, variant slots, the pick confirmation, expiry countdowns |
 | `lib/mock.ts` | Mock API (mock mode only; loaded on demand) |
 
 Routes: `/speak` (also `/`), `/design`, `/sfx`, `/music`, `/voices?tab=`, `/clips?project=`,

@@ -38,18 +38,26 @@ export function createApp(
     if (
       err instanceof ApiError ||
       err instanceof ZodError ||
-      err.constraint === "projects_active_name_uq"
+      err.constraint === "projects_active_name_uq" ||
+      err.constraint === "jobs_active_per_org_limit"
     ) {
       const safe =
         err instanceof ApiError
           ? err
           : err instanceof ZodError
             ? new ApiError(400, "INVALID_REQUEST", "Invalid request")
-            : new ApiError(
-                409,
-                "PROJECT_NAME_TAKEN",
-                "An active project has that name",
-              );
+            : err.constraint === "jobs_active_per_org_limit"
+              ? // The jobs trigger of migration 0023 (at most 3 active jobs).
+                new ApiError(
+                  409,
+                  "ACTIVE_JOB_LIMIT",
+                  "An active generation already exists",
+                )
+              : new ApiError(
+                  409,
+                  "PROJECT_NAME_TAKEN",
+                  "An active project has that name",
+                );
       res.status(safe.status).json({
         error: {
           ...safe.details,

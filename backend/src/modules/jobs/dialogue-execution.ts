@@ -17,6 +17,7 @@ import {
 } from "../pricing/dialogue-estimate.js";
 import type { SendGeneration } from "./dispatch.js";
 import type { OutputStore } from "./mock-output.js";
+import { recordVoiceUse } from "../../services/voice-design/resolve-voice.js";
 
 export type DialogueOutcome =
   | {
@@ -495,6 +496,7 @@ export function dialogueExecutor({
       )
     ).rows[0];
     if (!settled) return "stale";
+    await recordVoiceUse(pool, claim.job_id);
     // The inventory sweep removes any segment left behind here.
     if (store.remove)
       for (const key of keys) await store.remove(key).catch(() => undefined);

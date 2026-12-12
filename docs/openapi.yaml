@@ -52,9 +52,13 @@ paths:
                       - string
                       - "null"
                     format: email
+                  is_admin:
+                    type: boolean
+                    description: An active platform admin (the same check as the /admin routes)
                 required:
                   - id
                   - org_id
+                  - is_admin
         "400":
           description: Request rejected
           content:
@@ -3745,6 +3749,11 @@ paths:
                         created_at:
                           type: string
                           format: date-time
+                        variants:
+                          type: integer
+                          minimum: 1
+                          maximum: 100
+                          description: "voice_design jobs only: the requested number of variants"
                       required:
                         - id
                         - project_id
@@ -4035,39 +4044,116 @@ paths:
                     - input
                     - max_authorized_credits
                   additionalProperties: false
+                - type: object
+                  properties:
+                    service:
+                      type: string
+                      enum:
+                        - voice_design
+                    project_id:
+                      type: string
+                      format: uuid
+                    name:
+                      type: string
+                      minLength: 1
+                      maxLength: 60
+                    description:
+                      type: string
+                      minLength: 20
+                      maxLength: 1000
+                    gender:
+                      type: string
+                      enum:
+                        - male
+                        - female
+                        - neutral
+                    language_code:
+                      type: string
+                      pattern: ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$
+                    base_voice:
+                      type: string
+                      pattern: ^(?:[A-Z][a-z]{1,31}|voice_[A-Za-z0-9_-]{1,190})$
+                    variants:
+                      type: integer
+                      minimum: 1
+                      maximum: 3
+                      default: 2
+                    max_authorized_credits:
+                      type: string
+                      pattern: ^[1-9][0-9]{0,18}$
+                  required:
+                    - service
+                    - name
+                    - description
+                    - language_code
+                    - max_authorized_credits
+                  additionalProperties: false
       responses:
         "202":
           description: Durable admission or authorized replay
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  job_id:
-                    type: string
-                    format: uuid
-                  status:
-                    type: string
-                    enum:
-                      - ACCEPTED
-                      - PROCESSING
-                      - RECONCILING
-                      - COMPLETED
-                      - FAILED
-                  settlement_status:
-                    type: string
-                    enum:
-                      - RESERVED
-                      - SETTLED
-                      - RELEASED
-                  reserved_credits:
-                    type: string
-                    pattern: ^[1-9][0-9]{0,18}$
-                required:
-                  - job_id
-                  - status
-                  - settlement_status
-                  - reserved_credits
+                anyOf:
+                  - type: object
+                    properties:
+                      job_id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum:
+                          - ACCEPTED
+                          - PROCESSING
+                          - RECONCILING
+                          - COMPLETED
+                          - FAILED
+                      settlement_status:
+                        type: string
+                        enum:
+                          - RESERVED
+                          - SETTLED
+                          - RELEASED
+                      reserved_credits:
+                        type: string
+                        pattern: ^[1-9][0-9]{0,18}$
+                    required:
+                      - job_id
+                      - status
+                      - settlement_status
+                      - reserved_credits
+                  - type: object
+                    properties:
+                      job_id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum:
+                          - ACCEPTED
+                          - PROCESSING
+                          - RECONCILING
+                          - COMPLETED
+                          - FAILED
+                      settlement_status:
+                        type: string
+                        enum:
+                          - RESERVED
+                          - SETTLED
+                          - RELEASED
+                      reserved_credits:
+                        type: string
+                        pattern: ^[1-9][0-9]{0,18}$
+                      service:
+                        type: string
+                        enum:
+                          - voice_design
+                    required:
+                      - job_id
+                      - status
+                      - settlement_status
+                      - reserved_credits
+                      - service
         "400":
           description: Request rejected
           content:
@@ -4178,21 +4264,46 @@ paths:
                         type: string
                         format: uuid
                       estimate:
-                        type: object
-                        properties:
-                          estimated_credits:
-                            type: string
-                            pattern: ^[1-9][0-9]{0,18}$
-                          max_credits:
-                            type: string
-                            pattern: ^[1-9][0-9]{0,18}$
-                          pricing_version:
-                            type: integer
-                            exclusiveMinimum: 0
-                        required:
-                          - estimated_credits
-                          - max_credits
-                          - pricing_version
+                        anyOf:
+                          - type: object
+                            properties:
+                              estimated_credits:
+                                type: string
+                                pattern: ^[1-9][0-9]{0,18}$
+                              max_credits:
+                                type: string
+                                pattern: ^[1-9][0-9]{0,18}$
+                              pricing_version:
+                                type: integer
+                                exclusiveMinimum: 0
+                            required:
+                              - estimated_credits
+                              - max_credits
+                              - pricing_version
+                          - type: object
+                            properties:
+                              estimated_credits:
+                                type: string
+                                pattern: ^[1-9][0-9]{0,18}$
+                              max_credits:
+                                type: string
+                                pattern: ^[1-9][0-9]{0,18}$
+                              pricing_version:
+                                type: integer
+                                exclusiveMinimum: 0
+                              per_item_credits:
+                                type: string
+                                pattern: ^[1-9][0-9]{0,18}$
+                              variants:
+                                type: integer
+                                minimum: 1
+                                maximum: 3
+                            required:
+                              - estimated_credits
+                              - max_credits
+                              - pricing_version
+                              - per_item_credits
+                              - variants
                     required:
                       - code
                       - message
@@ -4304,6 +4415,11 @@ paths:
                   created_at:
                     type: string
                     format: date-time
+                  variants:
+                    type: integer
+                    minimum: 1
+                    maximum: 100
+                    description: "voice_design jobs only: the requested number of variants"
                 required:
                   - id
                   - project_id
@@ -5069,27 +5185,92 @@ paths:
                     - model
                     - input
                   additionalProperties: false
+                - type: object
+                  properties:
+                    service:
+                      type: string
+                      enum:
+                        - voice_design
+                    project_id:
+                      type: string
+                      format: uuid
+                    name:
+                      type: string
+                      minLength: 1
+                      maxLength: 60
+                    description:
+                      type: string
+                      minLength: 20
+                      maxLength: 1000
+                    gender:
+                      type: string
+                      enum:
+                        - male
+                        - female
+                        - neutral
+                    language_code:
+                      type: string
+                      pattern: ^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$
+                    base_voice:
+                      type: string
+                      pattern: ^(?:[A-Z][a-z]{1,31}|voice_[A-Za-z0-9_-]{1,190})$
+                    variants:
+                      type: integer
+                      minimum: 1
+                      maximum: 3
+                      default: 2
+                  required:
+                    - service
+                    - name
+                    - description
+                    - language_code
+                  additionalProperties: false
       responses:
         "200":
           description: Success
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  estimated_credits:
-                    type: string
-                    pattern: ^[1-9][0-9]{0,18}$
-                  max_credits:
-                    type: string
-                    pattern: ^[1-9][0-9]{0,18}$
-                  pricing_version:
-                    type: integer
-                    exclusiveMinimum: 0
-                required:
-                  - estimated_credits
-                  - max_credits
-                  - pricing_version
+                anyOf:
+                  - type: object
+                    properties:
+                      estimated_credits:
+                        type: string
+                        pattern: ^[1-9][0-9]{0,18}$
+                      max_credits:
+                        type: string
+                        pattern: ^[1-9][0-9]{0,18}$
+                      pricing_version:
+                        type: integer
+                        exclusiveMinimum: 0
+                    required:
+                      - estimated_credits
+                      - max_credits
+                      - pricing_version
+                  - type: object
+                    properties:
+                      estimated_credits:
+                        type: string
+                        pattern: ^[1-9][0-9]{0,18}$
+                      max_credits:
+                        type: string
+                        pattern: ^[1-9][0-9]{0,18}$
+                      pricing_version:
+                        type: integer
+                        exclusiveMinimum: 0
+                      per_item_credits:
+                        type: string
+                        pattern: ^[1-9][0-9]{0,18}$
+                      variants:
+                        type: integer
+                        minimum: 1
+                        maximum: 3
+                    required:
+                      - estimated_credits
+                      - max_credits
+                      - pricing_version
+                      - per_item_credits
+                      - variants
         "400":
           description: Request rejected
           content:
@@ -5304,6 +5485,3826 @@ paths:
                 required:
                   - grant_id
                   - credits
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/orgs/{orgId}/catalog:
+    get:
+      operationId: getCatalog
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: orgId
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  services:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        service:
+                          type: string
+                        enabled:
+                          type: boolean
+                        models:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id:
+                                type: string
+                              label:
+                                type: string
+                              summary:
+                                type: string
+                              billing_unit:
+                                type: string
+                                enum:
+                                  - minute
+                                  - voice
+                              credits_per_unit:
+                                type: string
+                              limits:
+                                type: object
+                                additionalProperties: {}
+                            required:
+                              - id
+                              - label
+                              - summary
+                              - billing_unit
+                              - credits_per_unit
+                              - limits
+                      required:
+                        - service
+                        - enabled
+                        - models
+                required:
+                  - services
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/orgs/{orgId}/voices:
+    get:
+      operationId: listVoices
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: orgId
+          in: path
+        - schema:
+            type: string
+            enum:
+              - org
+              - global
+              - all
+            default: all
+          required: false
+          name: scope
+          in: query
+        - schema:
+            type: string
+            enum:
+              - candidate
+              - active
+              - trashed
+          required: false
+          name: status
+          in: query
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: job_id
+          in: query
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  voices:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        voice_id:
+                          type: string
+                        scope:
+                          type: string
+                          enum:
+                            - org
+                            - global
+                        status:
+                          type: string
+                          enum:
+                            - candidate
+                            - active
+                            - trashed
+                            - purge_pending
+                        name:
+                          type: string
+                        description:
+                          type:
+                            - string
+                            - "null"
+                        gender:
+                          type:
+                            - string
+                            - "null"
+                        language_code:
+                          type:
+                            - string
+                            - "null"
+                        base_voice:
+                          type:
+                            - string
+                            - "null"
+                        job_id:
+                          type:
+                            - string
+                            - "null"
+                          format: uuid
+                        ordinal:
+                          type:
+                            - integer
+                            - "null"
+                          minimum: 1
+                          description: The 1-based variant number within its design job (null for GLOBAL
+                            voices)
+                        created_at:
+                          type: string
+                        picked_at:
+                          type:
+                            - string
+                            - "null"
+                        candidate_until:
+                          type:
+                            - string
+                            - "null"
+                        last_used_at:
+                          type:
+                            - string
+                            - "null"
+                        expires_at:
+                          type: string
+                        expiry_notified_at:
+                          type:
+                            - string
+                            - "null"
+                        keepalive_requested_at:
+                          type:
+                            - string
+                            - "null"
+                        purge_after:
+                          type:
+                            - string
+                            - "null"
+                        has_preview:
+                          type: boolean
+                      required:
+                        - id
+                        - voice_id
+                        - scope
+                        - status
+                        - name
+                        - description
+                        - gender
+                        - language_code
+                        - base_voice
+                        - job_id
+                        - ordinal
+                        - created_at
+                        - picked_at
+                        - candidate_until
+                        - last_used_at
+                        - expires_at
+                        - expiry_notified_at
+                        - keepalive_requested_at
+                        - purge_after
+                        - has_preview
+                  org_voice_count:
+                    type: integer
+                  org_voice_cap:
+                    type: integer
+                required:
+                  - voices
+                  - org_voice_count
+                  - org_voice_cap
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/orgs/{orgId}/voices/{voiceId}:
+    get:
+      operationId: getVoice
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: orgId
+          in: path
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: voiceId
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  voice_id:
+                    type: string
+                  scope:
+                    type: string
+                    enum:
+                      - org
+                      - global
+                  status:
+                    type: string
+                    enum:
+                      - candidate
+                      - active
+                      - trashed
+                      - purge_pending
+                  name:
+                    type: string
+                  description:
+                    type:
+                      - string
+                      - "null"
+                  gender:
+                    type:
+                      - string
+                      - "null"
+                  language_code:
+                    type:
+                      - string
+                      - "null"
+                  base_voice:
+                    type:
+                      - string
+                      - "null"
+                  job_id:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  ordinal:
+                    type:
+                      - integer
+                      - "null"
+                    minimum: 1
+                    description: The 1-based variant number within its design job (null for GLOBAL
+                      voices)
+                  created_at:
+                    type: string
+                  picked_at:
+                    type:
+                      - string
+                      - "null"
+                  candidate_until:
+                    type:
+                      - string
+                      - "null"
+                  last_used_at:
+                    type:
+                      - string
+                      - "null"
+                  expires_at:
+                    type: string
+                  expiry_notified_at:
+                    type:
+                      - string
+                      - "null"
+                  keepalive_requested_at:
+                    type:
+                      - string
+                      - "null"
+                  purge_after:
+                    type:
+                      - string
+                      - "null"
+                  has_preview:
+                    type: boolean
+                required:
+                  - id
+                  - voice_id
+                  - scope
+                  - status
+                  - name
+                  - description
+                  - gender
+                  - language_code
+                  - base_voice
+                  - job_id
+                  - ordinal
+                  - created_at
+                  - picked_at
+                  - candidate_until
+                  - last_used_at
+                  - expires_at
+                  - expiry_notified_at
+                  - keepalive_requested_at
+                  - purge_after
+                  - has_preview
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+    patch:
+      operationId: renameVoice
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: orgId
+          in: path
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: voiceId
+          in: path
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 240
+              required:
+                - name
+              additionalProperties: false
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  voice_id:
+                    type: string
+                  scope:
+                    type: string
+                    enum:
+                      - org
+                      - global
+                  status:
+                    type: string
+                    enum:
+                      - candidate
+                      - active
+                      - trashed
+                      - purge_pending
+                  name:
+                    type: string
+                  description:
+                    type:
+                      - string
+                      - "null"
+                  gender:
+                    type:
+                      - string
+                      - "null"
+                  language_code:
+                    type:
+                      - string
+                      - "null"
+                  base_voice:
+                    type:
+                      - string
+                      - "null"
+                  job_id:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  ordinal:
+                    type:
+                      - integer
+                      - "null"
+                    minimum: 1
+                    description: The 1-based variant number within its design job (null for GLOBAL
+                      voices)
+                  created_at:
+                    type: string
+                  picked_at:
+                    type:
+                      - string
+                      - "null"
+                  candidate_until:
+                    type:
+                      - string
+                      - "null"
+                  last_used_at:
+                    type:
+                      - string
+                      - "null"
+                  expires_at:
+                    type: string
+                  expiry_notified_at:
+                    type:
+                      - string
+                      - "null"
+                  keepalive_requested_at:
+                    type:
+                      - string
+                      - "null"
+                  purge_after:
+                    type:
+                      - string
+                      - "null"
+                  has_preview:
+                    type: boolean
+                required:
+                  - id
+                  - voice_id
+                  - scope
+                  - status
+                  - name
+                  - description
+                  - gender
+                  - language_code
+                  - base_voice
+                  - job_id
+                  - ordinal
+                  - created_at
+                  - picked_at
+                  - candidate_until
+                  - last_used_at
+                  - expires_at
+                  - expiry_notified_at
+                  - keepalive_requested_at
+                  - purge_after
+                  - has_preview
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/orgs/{orgId}/voices/{voiceId}/preview-url:
+    get:
+      operationId: signVoicePreview
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: orgId
+          in: path
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: voiceId
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+                  expires_at:
+                    type: string
+                required:
+                  - url
+                  - expires_at
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/orgs/{orgId}/voices/{voiceId}/pick:
+    post:
+      operationId: pickVoice
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: orgId
+          in: path
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: voiceId
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kept:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      voice_id:
+                        type: string
+                      scope:
+                        type: string
+                        enum:
+                          - org
+                          - global
+                      status:
+                        type: string
+                        enum:
+                          - candidate
+                          - active
+                          - trashed
+                          - purge_pending
+                      name:
+                        type: string
+                      description:
+                        type:
+                          - string
+                          - "null"
+                      gender:
+                        type:
+                          - string
+                          - "null"
+                      language_code:
+                        type:
+                          - string
+                          - "null"
+                      base_voice:
+                        type:
+                          - string
+                          - "null"
+                      job_id:
+                        type:
+                          - string
+                          - "null"
+                        format: uuid
+                      ordinal:
+                        type:
+                          - integer
+                          - "null"
+                        minimum: 1
+                        description: The 1-based variant number within its design job (null for GLOBAL
+                          voices)
+                      created_at:
+                        type: string
+                      picked_at:
+                        type:
+                          - string
+                          - "null"
+                      candidate_until:
+                        type:
+                          - string
+                          - "null"
+                      last_used_at:
+                        type:
+                          - string
+                          - "null"
+                      expires_at:
+                        type: string
+                      expiry_notified_at:
+                        type:
+                          - string
+                          - "null"
+                      keepalive_requested_at:
+                        type:
+                          - string
+                          - "null"
+                      purge_after:
+                        type:
+                          - string
+                          - "null"
+                      has_preview:
+                        type: boolean
+                    required:
+                      - id
+                      - voice_id
+                      - scope
+                      - status
+                      - name
+                      - description
+                      - gender
+                      - language_code
+                      - base_voice
+                      - job_id
+                      - ordinal
+                      - created_at
+                      - picked_at
+                      - candidate_until
+                      - last_used_at
+                      - expires_at
+                      - expiry_notified_at
+                      - keepalive_requested_at
+                      - purge_after
+                      - has_preview
+                  deleted_ids:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
+                required:
+                  - kept
+                  - deleted_ids
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/orgs/{orgId}/voices/{voiceId}/trash:
+    post:
+      operationId: trashVoice
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: orgId
+          in: path
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: voiceId
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  voice_id:
+                    type: string
+                  scope:
+                    type: string
+                    enum:
+                      - org
+                      - global
+                  status:
+                    type: string
+                    enum:
+                      - candidate
+                      - active
+                      - trashed
+                      - purge_pending
+                  name:
+                    type: string
+                  description:
+                    type:
+                      - string
+                      - "null"
+                  gender:
+                    type:
+                      - string
+                      - "null"
+                  language_code:
+                    type:
+                      - string
+                      - "null"
+                  base_voice:
+                    type:
+                      - string
+                      - "null"
+                  job_id:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  ordinal:
+                    type:
+                      - integer
+                      - "null"
+                    minimum: 1
+                    description: The 1-based variant number within its design job (null for GLOBAL
+                      voices)
+                  created_at:
+                    type: string
+                  picked_at:
+                    type:
+                      - string
+                      - "null"
+                  candidate_until:
+                    type:
+                      - string
+                      - "null"
+                  last_used_at:
+                    type:
+                      - string
+                      - "null"
+                  expires_at:
+                    type: string
+                  expiry_notified_at:
+                    type:
+                      - string
+                      - "null"
+                  keepalive_requested_at:
+                    type:
+                      - string
+                      - "null"
+                  purge_after:
+                    type:
+                      - string
+                      - "null"
+                  has_preview:
+                    type: boolean
+                required:
+                  - id
+                  - voice_id
+                  - scope
+                  - status
+                  - name
+                  - description
+                  - gender
+                  - language_code
+                  - base_voice
+                  - job_id
+                  - ordinal
+                  - created_at
+                  - picked_at
+                  - candidate_until
+                  - last_used_at
+                  - expires_at
+                  - expiry_notified_at
+                  - keepalive_requested_at
+                  - purge_after
+                  - has_preview
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/orgs/{orgId}/voices/{voiceId}/restore:
+    post:
+      operationId: restoreVoice
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: orgId
+          in: path
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: voiceId
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  voice_id:
+                    type: string
+                  scope:
+                    type: string
+                    enum:
+                      - org
+                      - global
+                  status:
+                    type: string
+                    enum:
+                      - candidate
+                      - active
+                      - trashed
+                      - purge_pending
+                  name:
+                    type: string
+                  description:
+                    type:
+                      - string
+                      - "null"
+                  gender:
+                    type:
+                      - string
+                      - "null"
+                  language_code:
+                    type:
+                      - string
+                      - "null"
+                  base_voice:
+                    type:
+                      - string
+                      - "null"
+                  job_id:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  ordinal:
+                    type:
+                      - integer
+                      - "null"
+                    minimum: 1
+                    description: The 1-based variant number within its design job (null for GLOBAL
+                      voices)
+                  created_at:
+                    type: string
+                  picked_at:
+                    type:
+                      - string
+                      - "null"
+                  candidate_until:
+                    type:
+                      - string
+                      - "null"
+                  last_used_at:
+                    type:
+                      - string
+                      - "null"
+                  expires_at:
+                    type: string
+                  expiry_notified_at:
+                    type:
+                      - string
+                      - "null"
+                  keepalive_requested_at:
+                    type:
+                      - string
+                      - "null"
+                  purge_after:
+                    type:
+                      - string
+                      - "null"
+                  has_preview:
+                    type: boolean
+                required:
+                  - id
+                  - voice_id
+                  - scope
+                  - status
+                  - name
+                  - description
+                  - gender
+                  - language_code
+                  - base_voice
+                  - job_id
+                  - ordinal
+                  - created_at
+                  - picked_at
+                  - candidate_until
+                  - last_used_at
+                  - expires_at
+                  - expiry_notified_at
+                  - keepalive_requested_at
+                  - purge_after
+                  - has_preview
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/orgs/{orgId}/voices/{voiceId}/keep:
+    post:
+      operationId: keepVoice
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: orgId
+          in: path
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: voiceId
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  voice_id:
+                    type: string
+                  scope:
+                    type: string
+                    enum:
+                      - org
+                      - global
+                  status:
+                    type: string
+                    enum:
+                      - candidate
+                      - active
+                      - trashed
+                      - purge_pending
+                  name:
+                    type: string
+                  description:
+                    type:
+                      - string
+                      - "null"
+                  gender:
+                    type:
+                      - string
+                      - "null"
+                  language_code:
+                    type:
+                      - string
+                      - "null"
+                  base_voice:
+                    type:
+                      - string
+                      - "null"
+                  job_id:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  ordinal:
+                    type:
+                      - integer
+                      - "null"
+                    minimum: 1
+                    description: The 1-based variant number within its design job (null for GLOBAL
+                      voices)
+                  created_at:
+                    type: string
+                  picked_at:
+                    type:
+                      - string
+                      - "null"
+                  candidate_until:
+                    type:
+                      - string
+                      - "null"
+                  last_used_at:
+                    type:
+                      - string
+                      - "null"
+                  expires_at:
+                    type: string
+                  expiry_notified_at:
+                    type:
+                      - string
+                      - "null"
+                  keepalive_requested_at:
+                    type:
+                      - string
+                      - "null"
+                  purge_after:
+                    type:
+                      - string
+                      - "null"
+                  has_preview:
+                    type: boolean
+                required:
+                  - id
+                  - voice_id
+                  - scope
+                  - status
+                  - name
+                  - description
+                  - gender
+                  - language_code
+                  - base_voice
+                  - job_id
+                  - ordinal
+                  - created_at
+                  - picked_at
+                  - candidate_until
+                  - last_used_at
+                  - expires_at
+                  - expiry_notified_at
+                  - keepalive_requested_at
+                  - purge_after
+                  - has_preview
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/admin/voices:
+    get:
+      operationId: listGlobalVoices
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            enum:
+              - active
+              - trashed
+              - purge_pending
+          required: false
+          name: status
+          in: query
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  voices:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        voice_id:
+                          type: string
+                        scope:
+                          type: string
+                          enum:
+                            - org
+                            - global
+                        status:
+                          type: string
+                          enum:
+                            - candidate
+                            - active
+                            - trashed
+                            - purge_pending
+                        name:
+                          type: string
+                        description:
+                          type:
+                            - string
+                            - "null"
+                        gender:
+                          type:
+                            - string
+                            - "null"
+                        language_code:
+                          type:
+                            - string
+                            - "null"
+                        base_voice:
+                          type:
+                            - string
+                            - "null"
+                        job_id:
+                          type:
+                            - string
+                            - "null"
+                          format: uuid
+                        ordinal:
+                          type:
+                            - integer
+                            - "null"
+                          minimum: 1
+                          description: The 1-based variant number within its design job (null for GLOBAL
+                            voices)
+                        created_at:
+                          type: string
+                        picked_at:
+                          type:
+                            - string
+                            - "null"
+                        candidate_until:
+                          type:
+                            - string
+                            - "null"
+                        last_used_at:
+                          type:
+                            - string
+                            - "null"
+                        expires_at:
+                          type: string
+                        expiry_notified_at:
+                          type:
+                            - string
+                            - "null"
+                        keepalive_requested_at:
+                          type:
+                            - string
+                            - "null"
+                        purge_after:
+                          type:
+                            - string
+                            - "null"
+                        has_preview:
+                          type: boolean
+                      required:
+                        - id
+                        - voice_id
+                        - scope
+                        - status
+                        - name
+                        - description
+                        - gender
+                        - language_code
+                        - base_voice
+                        - job_id
+                        - ordinal
+                        - created_at
+                        - picked_at
+                        - candidate_until
+                        - last_used_at
+                        - expires_at
+                        - expiry_notified_at
+                        - keepalive_requested_at
+                        - purge_after
+                        - has_preview
+                required:
+                  - voices
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/admin/voices/{voiceId}/rename:
+    post:
+      operationId: renameGlobalVoice
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: voiceId
+          in: path
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 240
+              required:
+                - name
+              additionalProperties: false
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  voice_id:
+                    type: string
+                  scope:
+                    type: string
+                    enum:
+                      - org
+                      - global
+                  status:
+                    type: string
+                    enum:
+                      - candidate
+                      - active
+                      - trashed
+                      - purge_pending
+                  name:
+                    type: string
+                  description:
+                    type:
+                      - string
+                      - "null"
+                  gender:
+                    type:
+                      - string
+                      - "null"
+                  language_code:
+                    type:
+                      - string
+                      - "null"
+                  base_voice:
+                    type:
+                      - string
+                      - "null"
+                  job_id:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  ordinal:
+                    type:
+                      - integer
+                      - "null"
+                    minimum: 1
+                    description: The 1-based variant number within its design job (null for GLOBAL
+                      voices)
+                  created_at:
+                    type: string
+                  picked_at:
+                    type:
+                      - string
+                      - "null"
+                  candidate_until:
+                    type:
+                      - string
+                      - "null"
+                  last_used_at:
+                    type:
+                      - string
+                      - "null"
+                  expires_at:
+                    type: string
+                  expiry_notified_at:
+                    type:
+                      - string
+                      - "null"
+                  keepalive_requested_at:
+                    type:
+                      - string
+                      - "null"
+                  purge_after:
+                    type:
+                      - string
+                      - "null"
+                  has_preview:
+                    type: boolean
+                required:
+                  - id
+                  - voice_id
+                  - scope
+                  - status
+                  - name
+                  - description
+                  - gender
+                  - language_code
+                  - base_voice
+                  - job_id
+                  - ordinal
+                  - created_at
+                  - picked_at
+                  - candidate_until
+                  - last_used_at
+                  - expires_at
+                  - expiry_notified_at
+                  - keepalive_requested_at
+                  - purge_after
+                  - has_preview
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/admin/voices/{voiceId}/trash:
+    post:
+      operationId: trashGlobalVoice
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: voiceId
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  voice_id:
+                    type: string
+                  scope:
+                    type: string
+                    enum:
+                      - org
+                      - global
+                  status:
+                    type: string
+                    enum:
+                      - candidate
+                      - active
+                      - trashed
+                      - purge_pending
+                  name:
+                    type: string
+                  description:
+                    type:
+                      - string
+                      - "null"
+                  gender:
+                    type:
+                      - string
+                      - "null"
+                  language_code:
+                    type:
+                      - string
+                      - "null"
+                  base_voice:
+                    type:
+                      - string
+                      - "null"
+                  job_id:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  ordinal:
+                    type:
+                      - integer
+                      - "null"
+                    minimum: 1
+                    description: The 1-based variant number within its design job (null for GLOBAL
+                      voices)
+                  created_at:
+                    type: string
+                  picked_at:
+                    type:
+                      - string
+                      - "null"
+                  candidate_until:
+                    type:
+                      - string
+                      - "null"
+                  last_used_at:
+                    type:
+                      - string
+                      - "null"
+                  expires_at:
+                    type: string
+                  expiry_notified_at:
+                    type:
+                      - string
+                      - "null"
+                  keepalive_requested_at:
+                    type:
+                      - string
+                      - "null"
+                  purge_after:
+                    type:
+                      - string
+                      - "null"
+                  has_preview:
+                    type: boolean
+                required:
+                  - id
+                  - voice_id
+                  - scope
+                  - status
+                  - name
+                  - description
+                  - gender
+                  - language_code
+                  - base_voice
+                  - job_id
+                  - ordinal
+                  - created_at
+                  - picked_at
+                  - candidate_until
+                  - last_used_at
+                  - expires_at
+                  - expiry_notified_at
+                  - keepalive_requested_at
+                  - purge_after
+                  - has_preview
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/admin/voices/{voiceId}/restore:
+    post:
+      operationId: restoreGlobalVoice
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: voiceId
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  voice_id:
+                    type: string
+                  scope:
+                    type: string
+                    enum:
+                      - org
+                      - global
+                  status:
+                    type: string
+                    enum:
+                      - candidate
+                      - active
+                      - trashed
+                      - purge_pending
+                  name:
+                    type: string
+                  description:
+                    type:
+                      - string
+                      - "null"
+                  gender:
+                    type:
+                      - string
+                      - "null"
+                  language_code:
+                    type:
+                      - string
+                      - "null"
+                  base_voice:
+                    type:
+                      - string
+                      - "null"
+                  job_id:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  ordinal:
+                    type:
+                      - integer
+                      - "null"
+                    minimum: 1
+                    description: The 1-based variant number within its design job (null for GLOBAL
+                      voices)
+                  created_at:
+                    type: string
+                  picked_at:
+                    type:
+                      - string
+                      - "null"
+                  candidate_until:
+                    type:
+                      - string
+                      - "null"
+                  last_used_at:
+                    type:
+                      - string
+                      - "null"
+                  expires_at:
+                    type: string
+                  expiry_notified_at:
+                    type:
+                      - string
+                      - "null"
+                  keepalive_requested_at:
+                    type:
+                      - string
+                      - "null"
+                  purge_after:
+                    type:
+                      - string
+                      - "null"
+                  has_preview:
+                    type: boolean
+                required:
+                  - id
+                  - voice_id
+                  - scope
+                  - status
+                  - name
+                  - description
+                  - gender
+                  - language_code
+                  - base_voice
+                  - job_id
+                  - ordinal
+                  - created_at
+                  - picked_at
+                  - candidate_until
+                  - last_used_at
+                  - expires_at
+                  - expiry_notified_at
+                  - keepalive_requested_at
+                  - purge_after
+                  - has_preview
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/admin/voices/{voiceId}/keep:
+    post:
+      operationId: keepGlobalVoice
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: voiceId
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  voice_id:
+                    type: string
+                  scope:
+                    type: string
+                    enum:
+                      - org
+                      - global
+                  status:
+                    type: string
+                    enum:
+                      - candidate
+                      - active
+                      - trashed
+                      - purge_pending
+                  name:
+                    type: string
+                  description:
+                    type:
+                      - string
+                      - "null"
+                  gender:
+                    type:
+                      - string
+                      - "null"
+                  language_code:
+                    type:
+                      - string
+                      - "null"
+                  base_voice:
+                    type:
+                      - string
+                      - "null"
+                  job_id:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  ordinal:
+                    type:
+                      - integer
+                      - "null"
+                    minimum: 1
+                    description: The 1-based variant number within its design job (null for GLOBAL
+                      voices)
+                  created_at:
+                    type: string
+                  picked_at:
+                    type:
+                      - string
+                      - "null"
+                  candidate_until:
+                    type:
+                      - string
+                      - "null"
+                  last_used_at:
+                    type:
+                      - string
+                      - "null"
+                  expires_at:
+                    type: string
+                  expiry_notified_at:
+                    type:
+                      - string
+                      - "null"
+                  keepalive_requested_at:
+                    type:
+                      - string
+                      - "null"
+                  purge_after:
+                    type:
+                      - string
+                      - "null"
+                  has_preview:
+                    type: boolean
+                required:
+                  - id
+                  - voice_id
+                  - scope
+                  - status
+                  - name
+                  - description
+                  - gender
+                  - language_code
+                  - base_voice
+                  - job_id
+                  - ordinal
+                  - created_at
+                  - picked_at
+                  - candidate_until
+                  - last_used_at
+                  - expires_at
+                  - expiry_notified_at
+                  - keepalive_requested_at
+                  - purge_after
+                  - has_preview
+        "400":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "401":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "403":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "404":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "409":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+        "503":
+          description: Request rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: object
+                    properties:
+                      code:
+                        type: string
+                      message:
+                        type: string
+                      request_id:
+                        type: string
+                        format: uuid
+                    required:
+                      - code
+                      - message
+                      - request_id
+                required:
+                  - error
+  /v1/admin/voices/{voiceId}/purge:
+    post:
+      operationId: purgeGlobalVoice
+      security:
+        - accessToken: []
+      parameters:
+        - schema:
+            type: string
+            format: uuid
+          required: true
+          name: voiceId
+          in: path
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  voice_id:
+                    type: string
+                  scope:
+                    type: string
+                    enum:
+                      - org
+                      - global
+                  status:
+                    type: string
+                    enum:
+                      - candidate
+                      - active
+                      - trashed
+                      - purge_pending
+                  name:
+                    type: string
+                  description:
+                    type:
+                      - string
+                      - "null"
+                  gender:
+                    type:
+                      - string
+                      - "null"
+                  language_code:
+                    type:
+                      - string
+                      - "null"
+                  base_voice:
+                    type:
+                      - string
+                      - "null"
+                  job_id:
+                    type:
+                      - string
+                      - "null"
+                    format: uuid
+                  ordinal:
+                    type:
+                      - integer
+                      - "null"
+                    minimum: 1
+                    description: The 1-based variant number within its design job (null for GLOBAL
+                      voices)
+                  created_at:
+                    type: string
+                  picked_at:
+                    type:
+                      - string
+                      - "null"
+                  candidate_until:
+                    type:
+                      - string
+                      - "null"
+                  last_used_at:
+                    type:
+                      - string
+                      - "null"
+                  expires_at:
+                    type: string
+                  expiry_notified_at:
+                    type:
+                      - string
+                      - "null"
+                  keepalive_requested_at:
+                    type:
+                      - string
+                      - "null"
+                  purge_after:
+                    type:
+                      - string
+                      - "null"
+                  has_preview:
+                    type: boolean
+                required:
+                  - id
+                  - voice_id
+                  - scope
+                  - status
+                  - name
+                  - description
+                  - gender
+                  - language_code
+                  - base_voice
+                  - job_id
+                  - ordinal
+                  - created_at
+                  - picked_at
+                  - candidate_until
+                  - last_used_at
+                  - expires_at
+                  - expiry_notified_at
+                  - keepalive_requested_at
+                  - purge_after
+                  - has_preview
         "400":
           description: Request rejected
           content:

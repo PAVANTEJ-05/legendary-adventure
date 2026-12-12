@@ -356,6 +356,230 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/orgs/{orgId}/catalog": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["getCatalog"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/voices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listVoices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/voices/{voiceId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["getVoice"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: operations["renameVoice"];
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/voices/{voiceId}/preview-url": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["signVoicePreview"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/voices/{voiceId}/pick": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["pickVoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/voices/{voiceId}/trash": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["trashVoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/voices/{voiceId}/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["restoreVoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/orgs/{orgId}/voices/{voiceId}/keep": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["keepVoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/admin/voices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["listGlobalVoices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/admin/voices/{voiceId}/rename": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["renameGlobalVoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/admin/voices/{voiceId}/trash": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["trashGlobalVoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/admin/voices/{voiceId}/restore": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["restoreGlobalVoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/admin/voices/{voiceId}/keep": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["keepGlobalVoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/admin/voices/{voiceId}/purge": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations["purgeGlobalVoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -413,6 +637,8 @@ export interface operations {
             org_id: string;
             /** Format: email */
             email?: string | null;
+            /** @description An active platform admin (the same check as the /admin routes) */
+            is_admin: boolean;
           };
         };
       };
@@ -2876,6 +3102,8 @@ export interface operations {
               safe_error_code: string | null;
               /** Format: date-time */
               created_at: string;
+              /** @description voice_design jobs only: the requested number of variants */
+              variants?: number;
             }[];
             /** Format: uuid */
             next_cursor: string | null;
@@ -3028,6 +3256,21 @@ export interface operations {
                 }[];
               };
               max_authorized_credits: string;
+            }
+          | {
+              /** @enum {string} */
+              service: "voice_design";
+              /** Format: uuid */
+              project_id?: string;
+              name: string;
+              description: string;
+              /** @enum {string} */
+              gender?: "male" | "female" | "neutral";
+              language_code: string;
+              base_voice?: string;
+              /** @default 2 */
+              variants?: number;
+              max_authorized_credits: string;
             };
       };
     };
@@ -3038,20 +3281,37 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            /** Format: uuid */
-            job_id: string;
-            /** @enum {string} */
-            status:
-              | "ACCEPTED"
-              | "PROCESSING"
-              | "RECONCILING"
-              | "COMPLETED"
-              | "FAILED";
-            /** @enum {string} */
-            settlement_status: "RESERVED" | "SETTLED" | "RELEASED";
-            reserved_credits: string;
-          };
+          "application/json":
+            | {
+                /** Format: uuid */
+                job_id: string;
+                /** @enum {string} */
+                status:
+                  | "ACCEPTED"
+                  | "PROCESSING"
+                  | "RECONCILING"
+                  | "COMPLETED"
+                  | "FAILED";
+                /** @enum {string} */
+                settlement_status: "RESERVED" | "SETTLED" | "RELEASED";
+                reserved_credits: string;
+              }
+            | {
+                /** Format: uuid */
+                job_id: string;
+                /** @enum {string} */
+                status:
+                  | "ACCEPTED"
+                  | "PROCESSING"
+                  | "RECONCILING"
+                  | "COMPLETED"
+                  | "FAILED";
+                /** @enum {string} */
+                settlement_status: "RESERVED" | "SETTLED" | "RELEASED";
+                reserved_credits: string;
+                /** @enum {string} */
+                service: "voice_design";
+              };
         };
       };
       /** @description Request rejected */
@@ -3130,11 +3390,19 @@ export interface operations {
               message: string;
               /** Format: uuid */
               request_id: string;
-              estimate?: {
-                estimated_credits: string;
-                max_credits: string;
-                pricing_version: number;
-              };
+              estimate?:
+                | {
+                    estimated_credits: string;
+                    max_credits: string;
+                    pricing_version: number;
+                  }
+                | {
+                    estimated_credits: string;
+                    max_credits: string;
+                    pricing_version: number;
+                    per_item_credits: string;
+                    variants: number;
+                  };
             };
           };
         };
@@ -3209,6 +3477,8 @@ export interface operations {
             safe_error_code: string | null;
             /** Format: date-time */
             created_at: string;
+            /** @description voice_design jobs only: the requested number of variants */
+            variants?: number;
           };
         };
       };
@@ -3712,6 +3982,20 @@ export interface operations {
                   style?: string;
                 }[];
               };
+            }
+          | {
+              /** @enum {string} */
+              service: "voice_design";
+              /** Format: uuid */
+              project_id?: string;
+              name: string;
+              description: string;
+              /** @enum {string} */
+              gender?: "male" | "female" | "neutral";
+              language_code: string;
+              base_voice?: string;
+              /** @default 2 */
+              variants?: number;
             };
       };
     };
@@ -3722,11 +4006,19 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": {
-            estimated_credits: string;
-            max_credits: string;
-            pricing_version: number;
-          };
+          "application/json":
+            | {
+                estimated_credits: string;
+                max_credits: string;
+                pricing_version: number;
+              }
+            | {
+                estimated_credits: string;
+                max_credits: string;
+                pricing_version: number;
+                per_item_credits: string;
+                variants: number;
+              };
         };
       };
       /** @description Request rejected */
@@ -3872,6 +4164,2165 @@ export interface operations {
           "application/json": {
             grant_id: string;
             credits: string;
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  getCatalog: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            services: {
+              service: string;
+              enabled: boolean;
+              models: {
+                id: string;
+                label: string;
+                summary: string;
+                /** @enum {string} */
+                billing_unit: "minute" | "voice";
+                credits_per_unit: string;
+                limits: {
+                  [key: string]: unknown;
+                };
+              }[];
+            }[];
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  listVoices: {
+    parameters: {
+      query?: {
+        scope?: "org" | "global" | "all";
+        status?: "candidate" | "active" | "trashed";
+        job_id?: string;
+      };
+      header?: never;
+      path: {
+        orgId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            voices: {
+              /** Format: uuid */
+              id: string;
+              voice_id: string;
+              /** @enum {string} */
+              scope: "org" | "global";
+              /** @enum {string} */
+              status: "candidate" | "active" | "trashed" | "purge_pending";
+              name: string;
+              description: string | null;
+              gender: string | null;
+              language_code: string | null;
+              base_voice: string | null;
+              /** Format: uuid */
+              job_id: string | null;
+              /** @description The 1-based variant number within its design job (null for GLOBAL voices) */
+              ordinal: number | null;
+              created_at: string;
+              picked_at: string | null;
+              candidate_until: string | null;
+              last_used_at: string | null;
+              expires_at: string;
+              expiry_notified_at: string | null;
+              keepalive_requested_at: string | null;
+              purge_after: string | null;
+              has_preview: boolean;
+            }[];
+            org_voice_count: number;
+            org_voice_cap: number;
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  getVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+        voiceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            id: string;
+            voice_id: string;
+            /** @enum {string} */
+            scope: "org" | "global";
+            /** @enum {string} */
+            status: "candidate" | "active" | "trashed" | "purge_pending";
+            name: string;
+            description: string | null;
+            gender: string | null;
+            language_code: string | null;
+            base_voice: string | null;
+            /** Format: uuid */
+            job_id: string | null;
+            /** @description The 1-based variant number within its design job (null for GLOBAL voices) */
+            ordinal: number | null;
+            created_at: string;
+            picked_at: string | null;
+            candidate_until: string | null;
+            last_used_at: string | null;
+            expires_at: string;
+            expiry_notified_at: string | null;
+            keepalive_requested_at: string | null;
+            purge_after: string | null;
+            has_preview: boolean;
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  renameVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+        voiceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          name: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            id: string;
+            voice_id: string;
+            /** @enum {string} */
+            scope: "org" | "global";
+            /** @enum {string} */
+            status: "candidate" | "active" | "trashed" | "purge_pending";
+            name: string;
+            description: string | null;
+            gender: string | null;
+            language_code: string | null;
+            base_voice: string | null;
+            /** Format: uuid */
+            job_id: string | null;
+            /** @description The 1-based variant number within its design job (null for GLOBAL voices) */
+            ordinal: number | null;
+            created_at: string;
+            picked_at: string | null;
+            candidate_until: string | null;
+            last_used_at: string | null;
+            expires_at: string;
+            expiry_notified_at: string | null;
+            keepalive_requested_at: string | null;
+            purge_after: string | null;
+            has_preview: boolean;
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  signVoicePreview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+        voiceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            url: string;
+            expires_at: string;
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  pickVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+        voiceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            kept: {
+              /** Format: uuid */
+              id: string;
+              voice_id: string;
+              /** @enum {string} */
+              scope: "org" | "global";
+              /** @enum {string} */
+              status: "candidate" | "active" | "trashed" | "purge_pending";
+              name: string;
+              description: string | null;
+              gender: string | null;
+              language_code: string | null;
+              base_voice: string | null;
+              /** Format: uuid */
+              job_id: string | null;
+              /** @description The 1-based variant number within its design job (null for GLOBAL voices) */
+              ordinal: number | null;
+              created_at: string;
+              picked_at: string | null;
+              candidate_until: string | null;
+              last_used_at: string | null;
+              expires_at: string;
+              expiry_notified_at: string | null;
+              keepalive_requested_at: string | null;
+              purge_after: string | null;
+              has_preview: boolean;
+            };
+            deleted_ids: string[];
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  trashVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+        voiceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            id: string;
+            voice_id: string;
+            /** @enum {string} */
+            scope: "org" | "global";
+            /** @enum {string} */
+            status: "candidate" | "active" | "trashed" | "purge_pending";
+            name: string;
+            description: string | null;
+            gender: string | null;
+            language_code: string | null;
+            base_voice: string | null;
+            /** Format: uuid */
+            job_id: string | null;
+            /** @description The 1-based variant number within its design job (null for GLOBAL voices) */
+            ordinal: number | null;
+            created_at: string;
+            picked_at: string | null;
+            candidate_until: string | null;
+            last_used_at: string | null;
+            expires_at: string;
+            expiry_notified_at: string | null;
+            keepalive_requested_at: string | null;
+            purge_after: string | null;
+            has_preview: boolean;
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  restoreVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+        voiceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            id: string;
+            voice_id: string;
+            /** @enum {string} */
+            scope: "org" | "global";
+            /** @enum {string} */
+            status: "candidate" | "active" | "trashed" | "purge_pending";
+            name: string;
+            description: string | null;
+            gender: string | null;
+            language_code: string | null;
+            base_voice: string | null;
+            /** Format: uuid */
+            job_id: string | null;
+            /** @description The 1-based variant number within its design job (null for GLOBAL voices) */
+            ordinal: number | null;
+            created_at: string;
+            picked_at: string | null;
+            candidate_until: string | null;
+            last_used_at: string | null;
+            expires_at: string;
+            expiry_notified_at: string | null;
+            keepalive_requested_at: string | null;
+            purge_after: string | null;
+            has_preview: boolean;
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  keepVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orgId: string;
+        voiceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            id: string;
+            voice_id: string;
+            /** @enum {string} */
+            scope: "org" | "global";
+            /** @enum {string} */
+            status: "candidate" | "active" | "trashed" | "purge_pending";
+            name: string;
+            description: string | null;
+            gender: string | null;
+            language_code: string | null;
+            base_voice: string | null;
+            /** Format: uuid */
+            job_id: string | null;
+            /** @description The 1-based variant number within its design job (null for GLOBAL voices) */
+            ordinal: number | null;
+            created_at: string;
+            picked_at: string | null;
+            candidate_until: string | null;
+            last_used_at: string | null;
+            expires_at: string;
+            expiry_notified_at: string | null;
+            keepalive_requested_at: string | null;
+            purge_after: string | null;
+            has_preview: boolean;
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  listGlobalVoices: {
+    parameters: {
+      query?: {
+        status?: "active" | "trashed" | "purge_pending";
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            voices: {
+              /** Format: uuid */
+              id: string;
+              voice_id: string;
+              /** @enum {string} */
+              scope: "org" | "global";
+              /** @enum {string} */
+              status: "candidate" | "active" | "trashed" | "purge_pending";
+              name: string;
+              description: string | null;
+              gender: string | null;
+              language_code: string | null;
+              base_voice: string | null;
+              /** Format: uuid */
+              job_id: string | null;
+              /** @description The 1-based variant number within its design job (null for GLOBAL voices) */
+              ordinal: number | null;
+              created_at: string;
+              picked_at: string | null;
+              candidate_until: string | null;
+              last_used_at: string | null;
+              expires_at: string;
+              expiry_notified_at: string | null;
+              keepalive_requested_at: string | null;
+              purge_after: string | null;
+              has_preview: boolean;
+            }[];
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  renameGlobalVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        voiceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          name: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            id: string;
+            voice_id: string;
+            /** @enum {string} */
+            scope: "org" | "global";
+            /** @enum {string} */
+            status: "candidate" | "active" | "trashed" | "purge_pending";
+            name: string;
+            description: string | null;
+            gender: string | null;
+            language_code: string | null;
+            base_voice: string | null;
+            /** Format: uuid */
+            job_id: string | null;
+            /** @description The 1-based variant number within its design job (null for GLOBAL voices) */
+            ordinal: number | null;
+            created_at: string;
+            picked_at: string | null;
+            candidate_until: string | null;
+            last_used_at: string | null;
+            expires_at: string;
+            expiry_notified_at: string | null;
+            keepalive_requested_at: string | null;
+            purge_after: string | null;
+            has_preview: boolean;
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  trashGlobalVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        voiceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            id: string;
+            voice_id: string;
+            /** @enum {string} */
+            scope: "org" | "global";
+            /** @enum {string} */
+            status: "candidate" | "active" | "trashed" | "purge_pending";
+            name: string;
+            description: string | null;
+            gender: string | null;
+            language_code: string | null;
+            base_voice: string | null;
+            /** Format: uuid */
+            job_id: string | null;
+            /** @description The 1-based variant number within its design job (null for GLOBAL voices) */
+            ordinal: number | null;
+            created_at: string;
+            picked_at: string | null;
+            candidate_until: string | null;
+            last_used_at: string | null;
+            expires_at: string;
+            expiry_notified_at: string | null;
+            keepalive_requested_at: string | null;
+            purge_after: string | null;
+            has_preview: boolean;
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  restoreGlobalVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        voiceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            id: string;
+            voice_id: string;
+            /** @enum {string} */
+            scope: "org" | "global";
+            /** @enum {string} */
+            status: "candidate" | "active" | "trashed" | "purge_pending";
+            name: string;
+            description: string | null;
+            gender: string | null;
+            language_code: string | null;
+            base_voice: string | null;
+            /** Format: uuid */
+            job_id: string | null;
+            /** @description The 1-based variant number within its design job (null for GLOBAL voices) */
+            ordinal: number | null;
+            created_at: string;
+            picked_at: string | null;
+            candidate_until: string | null;
+            last_used_at: string | null;
+            expires_at: string;
+            expiry_notified_at: string | null;
+            keepalive_requested_at: string | null;
+            purge_after: string | null;
+            has_preview: boolean;
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  keepGlobalVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        voiceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            id: string;
+            voice_id: string;
+            /** @enum {string} */
+            scope: "org" | "global";
+            /** @enum {string} */
+            status: "candidate" | "active" | "trashed" | "purge_pending";
+            name: string;
+            description: string | null;
+            gender: string | null;
+            language_code: string | null;
+            base_voice: string | null;
+            /** Format: uuid */
+            job_id: string | null;
+            /** @description The 1-based variant number within its design job (null for GLOBAL voices) */
+            ordinal: number | null;
+            created_at: string;
+            picked_at: string | null;
+            candidate_until: string | null;
+            last_used_at: string | null;
+            expires_at: string;
+            expiry_notified_at: string | null;
+            keepalive_requested_at: string | null;
+            purge_after: string | null;
+            has_preview: boolean;
+          };
+        };
+      };
+      /** @description Request rejected */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+      /** @description Request rejected */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            error: {
+              code: string;
+              message: string;
+              /** Format: uuid */
+              request_id: string;
+            };
+          };
+        };
+      };
+    };
+  };
+  purgeGlobalVoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        voiceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Success */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: uuid */
+            id: string;
+            voice_id: string;
+            /** @enum {string} */
+            scope: "org" | "global";
+            /** @enum {string} */
+            status: "candidate" | "active" | "trashed" | "purge_pending";
+            name: string;
+            description: string | null;
+            gender: string | null;
+            language_code: string | null;
+            base_voice: string | null;
+            /** Format: uuid */
+            job_id: string | null;
+            /** @description The 1-based variant number within its design job (null for GLOBAL voices) */
+            ordinal: number | null;
+            created_at: string;
+            picked_at: string | null;
+            candidate_until: string | null;
+            last_used_at: string | null;
+            expires_at: string;
+            expiry_notified_at: string | null;
+            keepalive_requested_at: string | null;
+            purge_after: string | null;
+            has_preview: boolean;
           };
         };
       };

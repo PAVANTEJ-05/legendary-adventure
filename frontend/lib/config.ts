@@ -19,7 +19,7 @@ export const DEV_TTS_VOICE = "Kore";
 
 export function devTtsPreview() {
   return (
-    devDialoguePreview() ||
+    hostedDialogue() ||
     (READ_ONLY &&
       process.env.NEXT_PUBLIC_DEV_TTS_PREVIEW === "true" &&
       typeof location !== "undefined" &&
@@ -63,9 +63,26 @@ export function devDialoguePreview() {
   );
 }
 
+function productionWorkspace() {
+  return (
+    READ_ONLY &&
+    process.env.NEXT_PUBLIC_PRODUCTION_WORKSPACE === "true" &&
+    typeof location !== "undefined" &&
+    location.protocol === "https:" &&
+    location.origin === process.env.NEXT_PUBLIC_PRODUCTION_ORIGIN &&
+    API_URL.startsWith("https://") &&
+    API_URL !== "https://80n3ucnmg9.execute-api.ap-southeast-2.amazonaws.com"
+  );
+}
+
+export function hostedDialogue() {
+  return devDialoguePreview() || productionWorkspace();
+}
+
 export function canEditLibrary() {
   return (
     !READ_ONLY ||
+    productionWorkspace() ||
     (process.env.NEXT_PUBLIC_DEV_LIBRARY_PREVIEW === "true" &&
       sydneyDevPreview())
   );
@@ -74,6 +91,7 @@ export function canEditLibrary() {
 export function canExportMp3() {
   return (
     !READ_ONLY ||
+    productionWorkspace() ||
     (process.env.NEXT_PUBLIC_DEV_MP3_PREVIEW === "true" && sydneyDevPreview())
   );
 }
@@ -96,4 +114,4 @@ export const SUPPORTS = {
 };
 
 export const canUseVoiceLibrary = () =>
-  SUPPORTS.voiceLibrary || devDialoguePreview();
+  SUPPORTS.voiceLibrary || hostedDialogue();

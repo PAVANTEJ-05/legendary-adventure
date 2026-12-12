@@ -1,32 +1,58 @@
 "use client";
 
-// Design page: create a voice from a text description.
-// Hidden this round (decision D2): the page shows "not available" unless the catalog enables voice_design.
-// When it is built it will submit one job that returns 3 variants, priced from the estimate.
+// Design page: create a voice from a text description (docs/plans/phase-6-voice-design.md).
+// One design job per submit: POST estimates, then POST jobs with the estimate as max_authorized_credits. The job
+// makes one voice per variant (1 to the catalog's max_variants) and charges credits_per_unit for each voice it
+// created. Then the variants are played side by side and the user keeps one ("pick"); the others are deleted for
+// good. Shown only when the catalog enables voice_design (Studio fades the page otherwise).
 
 import { useRouter } from "next/navigation";
 import {
   useEffect,
+  useReducer,
   useRef,
   useState,
   type FormEvent,
   type KeyboardEvent,
 } from "react";
 import { emit, useOn } from "@/lib/bus";
-import { errorText } from "@/lib/api";
-import { isEnabled } from "@/lib/catalog";
+import { api, errorText, newKey } from "@/lib/api";
+import { getModels, isEnabled } from "@/lib/catalog";
+import {
+  DESIGN_WAIT_HINT,
+  DESIGN_WAIT_NOTE,
+  TERMINAL,
+  candidateNote,
+  defaultVariants,
+  designLimits,
+  designProblem,
+  designRequest,
+  estimateLine,
+  outcomeText,
+  overQuota,
+  pickReducer,
+  quotaLine,
+  requestedVariants,
+  textLength,
+  variantChoices,
+  variantSlots,
+  type ServerVoice,
+  type VariantSlot,
+} from "@/lib/design";
+import { STATUS_LABELS, watchJob } from "@/lib/jobs";
+import { orgPath } from "@/lib/org";
+import { store } from "@/lib/store";
 import { toast } from "@/lib/toast";
 import { languageName } from "@/lib/format";
 import {
-  addDesigned,
-  familyKey,
-  getFamilies,
+  confirmPick,
+  fromServer,
+  getVoiceList,
+  jobVoices,
   loadDesigned,
   loadLibrary,
+  pickVariant,
   pickVoice,
-  setPrimary,
-  variantNo,
-  type Voice,
 } from "@/lib/voices";
 import { Icon, cx } from "../ui";
 import Player from "../Player";
@@ -110,18 +136,17 @@ const GENDERS: [string, string][] = [
   ["", "Any"],
   ["female", "Female"],
   ["male", "Male"],
+  ["neutral", "Neutral"],
 ];
 
 const NO_BASE = "None. Start from scratch";
-const VARIANTS = 3;
+const SAVED_JOB = "designJob"; // the last design job of this user and org, so a reload finds it again
+
+/** The time a design started (outside render, for the elapsed counter). */
+const clock = () => Date.now();
 
 const sortLangs = (codes: string[]) =>
   [...codes].sort((a, b) => languageName(a).localeCompare(languageName(b)));
-
-/** One designed voice. Contract v0 has no Voice design job yet, so this refuses until it is built. */
-async function designOne(): Promise<any> {
-  throw new Error("Voice design is not available yet.");
-}
 
 function GhostWave({ n = 18 }: { n?: number }) {
   return (
@@ -150,11 +175,13 @@ function Elapsed({ started }: { started: number }) {
   return <span>{`${Math.round((Date.now() - started) / 1000)} s`}</span>;
 }
 
-type Take = { v: Voice; res: any };
+type Saved = { id: string; name: string; variants: number; started: number };
 type Result =
   | { kind: "empty" }
-  | { kind: "designing"; name: string; started: number }
-  | { kind: "created"; name: string; made: Take[]; errors: any[] };
+  | { kind: "designing"; saved: Saved; status: string; job: any }
+  | { kind: "loading"; saved: Saved; job: any }
+  | { kind: "error"; saved: Saved; job: any; error: any }
+  | { kind: "done"; saved: Saved; job: any; voices: ServerVoice[] };
 
 export default function DesignPage({ active }: { active: boolean }) {
   const router = useRouter();
@@ -164,19 +191,70 @@ export default function DesignPage({ active }: { active: boolean }) {
   const [lang, setLang] = useState("en-US");
   const [gender, setGender] = useState("");
   const [baseVoice, setBaseVoice] = useState<string | null>(null);
+  const [variantChoice, setVariantChoice] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [error, setError] = useState<any>(null);
   const [result, setResult] = useState<Result>({ kind: "empty" });
-  const [chosen, setChosen] = useState<Voice | null>(null);
+  const [pick, dispatchPick] = useReducer(pickReducer, { phase: "idle" });
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
   const nameRef = useRef<HTMLInputElement>(null);
   const descRef = useRef<HTMLTextAreaElement>(null);
+  const langRef = useRef<HTMLSelectElement>(null);
+  const variantsRef = useRef<HTMLDivElement>(null);
   const remixRef = useRef<HTMLDetailsElement>(null);
+  const useRefBtn = useRef<HTMLButtonElement>(null);
+  const restored = useRef(false);
+
+  useOn("catalog", rerender);
+  useOn("voices", rerender);
+
+  const limits = designLimits(getModels("voice_design")[0]);
+  const variants = limits
+    ? Math.min(variantChoice ?? defaultVariants(limits), limits.maxVariants)
+    : 1;
+  const list = getVoiceList();
 
   const ensureLang = (code: string) =>
     setLangs((ls) => (ls.includes(code) ? ls : [...ls, code]));
 
-  // showDesign(): on every visit, add the library's languages to the list.
+  /** Show the job's variants once it has finished. */
+  async function showVariants(saved: Saved, job: any) {
+    setResult({ kind: "loading", saved, job });
+    try {
+      const voices = await jobVoices(saved.id);
+      setResult({ kind: "done", saved, job, voices });
+      loadDesigned().catch(() => {});
+    } catch (err) {
+      setResult({ kind: "error", saved, job, error: err });
+    }
+  }
+
+  /** Follow a design job until it finishes (lib/jobs.ts polls it and emits job-update and job-finished). */
+  function follow(saved: Saved, job: any = null) {
+    setResult({
+      kind: "designing",
+      saved,
+      status: job?.status || "ACCEPTED",
+      job,
+    });
+    watchJob(saved.id, job);
+  }
+
+  /** After a reload or an org switch: pick up this org's last design job, if there is one. */
+  async function restore() {
+    const saved = store.get<Saved | null>(SAVED_JOB, null);
+    if (!saved?.id) return;
+    try {
+      const job = await api(orgPath(`/jobs/${saved.id}`));
+      if (TERMINAL.includes(job.status)) await showVariants(saved, job);
+      else follow(saved, job);
+    } catch {
+      store.set(SAVED_JOB, null);
+    }
+  }
+
+  // showDesign(): on every visit, add the library's languages to the list and refresh your voices (the quota).
   useEffect(() => {
     if (!active) return;
     loadDesigned().catch(() => {});
@@ -187,28 +265,56 @@ export default function DesignPage({ active }: { active: boolean }) {
         ),
       )
       .catch(() => {});
+    if (!restored.current) {
+      restored.current = true;
+      restore();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- restore once, on the first visit
   }, [active]);
 
-  /** Fill the form from an earlier design so the user can recreate it. */
-  useOn("design-prefill", ({ voice }: { voice: any }) => {
-    setName(voice.display_name || "");
-    setDesc(voice.prompted?.input || "");
+  useOn("job-update", (job: any) => {
+    if (result.kind === "designing" && job.id === result.saved.id)
+      setResult({ ...result, status: job.status, job });
+  });
+  useOn("job-finished", (job: any) => {
+    if (result.kind !== "designing" || job.id !== result.saved.id) return;
+    showVariants(result.saved, job);
+    if (job.status === "COMPLETED")
+      toast(
+        `"${result.saved.name}" is ready. Listen and keep your favourite.`,
+        {
+          timeout: 5000,
+        },
+      );
+  });
+  useOn("org-changed", () => {
+    setResult({ kind: "empty" });
+    dispatchPick({ type: "cancel" });
+    setError(null);
+    restored.current = false;
+    if (active) {
+      restored.current = true;
+      restore();
+    }
+  });
+
+  /** Fill the form from an earlier voice so the user can design a similar one. */
+  useOn("design-prefill", ({ voice }: { voice: Partial<ServerVoice> }) => {
+    setName(voice.name || "");
+    setDesc(voice.description || "");
     setGender(voice.gender || "");
     if (voice.language_code) {
       ensureLang(voice.language_code);
       setLang(voice.language_code);
     }
-    const base = voice.prompted?.base_voice || null;
+    const base = voice.base_voice || null;
     setBaseVoice(base);
     if (remixRef.current) remixRef.current.open = Boolean(base);
     setError(null);
-    setResult({ kind: "empty" });
     router.push("/design");
     toast(
-      'Loaded the design. Press "Design voice" to create it. Each run gives a slightly different voice.',
-      {
-        timeout: 6000,
-      },
+      'Loaded the design. Press "Design" to create it. Each run gives a slightly different voice.',
+      { timeout: 6000 },
     );
     requestAnimationFrame(() => nameRef.current?.focus());
   });
@@ -222,84 +328,117 @@ export default function DesignPage({ active }: { active: boolean }) {
   }
 
   async function submit() {
-    if (busyRef.current || !isEnabled("voice_design")) return;
+    if (busyRef.current || result.kind === "designing") return;
     setError(null);
-    const family = name.trim();
-    const base = {
-      description: desc.trim(),
+    if (!isEnabled("voice_design") || !limits) {
+      setError(new Error("Voice design is not available right now."));
+      return;
+    }
+    const form = {
+      name,
+      description: desc,
       gender,
       language_code: lang,
-      base_voice: baseVoice || null,
+      base_voice: baseVoice,
+      variants,
     };
-    if (!family) {
-      setError(new Error("Give the voice a name."));
-      nameRef.current?.focus();
+    const problem = designProblem(form, limits);
+    if (problem) {
+      setError(new Error(problem.message));
+      const target = {
+        name: nameRef,
+        description: descRef,
+        language: langRef,
+        variants: variantsRef,
+      }[problem.field];
+      target.current?.focus();
       return;
     }
-    if (base.description.length < 10) {
-      setError(new Error("Describe the voice in at least a sentence."));
-      descRef.current?.focus();
+    if (list && overQuota(list.count, list.cap, variants)) {
+      setError(
+        new Error(
+          `This would go over your workspace's limit (${quotaLine(list.count, list.cap!)}). Delete voices or design fewer variants.`,
+        ),
+      );
       return;
     }
-
-    // Continue numbering if this name already has variants ("Ember 1..3" -> "Ember 4..6").
-    const existing = getFamilies().find(
-      (f) => f.name.toLowerCase() === familyKey(family).toLowerCase(),
-    );
-    const start = existing
-      ? Math.max(0, ...existing.variants.map((v) => variantNo(v.name)))
-      : 0;
-    const voiceName = existing ? existing.name : familyKey(family);
 
     busyRef.current = true;
     setBusy(true);
-    setResult({ kind: "designing", name: voiceName, started: Date.now() });
-
-    const job = { kind: "voice_design", label: `Voice design: ${voiceName}` };
-    emit("job-start", job);
-    let ok = false;
     try {
-      const results = await Promise.allSettled(
-        Array.from({ length: VARIANTS }, (_, i) => {
-          const body = {
-            ...base,
-            display_name: `${voiceName} ${start + i + 1}`,
-          };
-          return designOne().then((res) => ({ res, body }));
-        }),
-      );
-      const made: Take[] = [];
-      for (const r of results) {
-        if (r.status !== "fulfilled") continue;
-        const { res, body } = r.value;
-        const v = addDesigned({
-          ...res.voice,
-          display_name: res.voice.display_name || body.display_name,
-          prompted: res.voice.prompted || { input: body.description },
-          language_code: res.voice.language_code || body.language_code,
-          type: "prompted",
-        });
-        made.push({ v, res });
-      }
-      if (!made.length) throw (results[0] as PromiseRejectedResult).reason;
-      ok = true;
-      setChosen(null);
-      setResult({
-        kind: "created",
-        name: voiceName,
-        made,
-        errors: results
-          .filter((r) => r.status === "rejected")
-          .map((r) => (r as PromiseRejectedResult).reason),
+      const body = designRequest(form);
+      const est = await api(orgPath("/estimates"), { method: "POST", body });
+      const job = await api(orgPath("/jobs"), {
+        method: "POST",
+        body: { ...body, max_authorized_credits: est.maximum_credits },
+        idempotencyKey: newKey(),
       });
+      emit("job-accepted", { id: job.job_id, status: job.status });
+      const saved: Saved = {
+        id: job.job_id,
+        name: body.name,
+        variants,
+        started: clock(),
+      };
+      store.set(SAVED_JOB, saved);
+      dispatchPick({ type: "cancel" });
+      follow(saved, { id: job.job_id, status: job.status });
     } catch (err) {
-      setResult({ kind: "empty" });
       setError(err);
     } finally {
       busyRef.current = false;
       setBusy(false);
-      emit("job-end", { ...job, ok });
     }
+  }
+
+  /** "Keep this one": confirm (the others are deleted for good), then pick. */
+  async function keep(v: ServerVoice, candidates: ServerVoice[]) {
+    if (pick.phase === "confirming" || pick.phase === "picking") return;
+    dispatchPick({ type: "ask", voiceId: v.id });
+    if (!(await confirmPick(v, candidates))) {
+      dispatchPick({ type: "cancel" });
+      return;
+    }
+    dispatchPick({ type: "confirm" });
+    try {
+      const { kept, deleted_ids } = await pickVariant(v);
+      dispatchPick({
+        type: "done",
+        keptId: kept.id,
+        deletedIds: deleted_ids,
+      });
+      setResult((r) =>
+        r.kind === "done"
+          ? {
+              ...r,
+              voices: r.voices.map((x) =>
+                x.id === kept.id
+                  ? kept
+                  : deleted_ids.includes(x.id)
+                    ? { ...x, status: "purge_pending" }
+                    : x,
+              ),
+            }
+          : r,
+      );
+      toast(
+        deleted_ids.length
+          ? `Kept Variant ${kept.ordinal}. The other ${deleted_ids.length === 1 ? "variant was" : `${deleted_ids.length} variants were`} deleted.`
+          : `Kept "${kept.name}".`,
+      );
+      requestAnimationFrame(() => useRefBtn.current?.focus());
+    } catch (err) {
+      dispatchPick({ type: "fail", message: errorText(err) });
+    }
+  }
+
+  function designAnother() {
+    store.set(SAVED_JOB, null);
+    setName("");
+    setDesc("");
+    setResult({ kind: "empty" });
+    dispatchPick({ type: "cancel" });
+    nameRef.current?.focus();
   }
 
   const onSubmit = (e: FormEvent) => {
@@ -313,90 +452,178 @@ export default function DesignPage({ active }: { active: boolean }) {
     }
   };
 
+  function slotView(slot: VariantSlot, candidates: ServerVoice[]) {
+    const v = slot.voice;
+    const label = `Variant ${slot.ordinal}`;
+    const picking = pick.phase === "picking" && pick.voiceId === v?.id;
+    const locked = pick.phase === "confirming" || pick.phase === "picking";
+    let body;
+    let action;
+    if (slot.state === "failed") {
+      body = <span className="hint">Could not be created. Not charged.</span>;
+      action = <span className="pill error">Failed</span>;
+    } else if (slot.state === "pending") {
+      body = <span className="hint">Still being made…</span>;
+      action = <span className="spinner" />;
+    } else if (slot.state === "deleted") {
+      body = (
+        <span className="hint">Deleted when you kept another variant.</span>
+      );
+      action = <span className="pill">Deleted</span>;
+    } else {
+      body = v?.has_preview ? (
+        <Player voiceSample={v.id} label={`${label} sample`} />
+      ) : (
+        <span className="hint">No sample</span>
+      );
+      action =
+        slot.state === "kept" ? (
+          <span className="pill ok">
+            <Icon name="check" />
+            Kept
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={locked}
+            aria-label={`Keep ${label}`}
+            onClick={() => v && keep(v, candidates)}
+          >
+            {picking ? <span className="spinner" /> : null}
+            {picking ? "Keeping…" : "Keep this one"}
+          </button>
+        );
+    }
+    return (
+      <div
+        key={slot.ordinal}
+        className={cx("take-pick", slot.state === "kept" && "chosen")}
+        style={
+          slot.state === "failed" || slot.state === "deleted"
+            ? { opacity: 0.7 }
+            : undefined
+        }
+      >
+        <span className="variant-name">{label}</span>
+        {body}
+        {action}
+      </div>
+    );
+  }
+
   function renderResult() {
     if (result.kind === "designing") {
+      const { saved, status } = result;
+      const requested = requestedVariants(result.job, saved);
       return (
         <div className="result-empty">
           <div>
             <GhostWave />
-            <strong>{`Designing ${VARIANTS} takes of "${result.name}"`}</strong>
+            <strong>{`Designing ${requested} variant${requested === 1 ? "" : "s"} of "${saved.name}"`}</strong>
             <p>
-              {"Usually 10 to 30 seconds. "}
-              <Elapsed started={result.started} />
+              {`${STATUS_LABELS[status] || status}. ${DESIGN_WAIT_NOTE} `}
+              <Elapsed started={saved.started} />
+            </p>
+            <p className="hint">
+              You can leave this page; the variants wait for you here and in
+              Voices.
             </p>
           </div>
         </div>
       );
     }
-    if (result.kind === "created") {
-      // The takes side by side; the user keeps one as the primary. The rest stay as variants.
-      const { name: family, made, errors } = result;
+    if (result.kind === "loading") {
+      return (
+        <div className="result-empty">
+          <div>
+            <span className="spinner" />
+            <strong>Loading the variants…</strong>
+          </div>
+        </div>
+      );
+    }
+    if (result.kind === "error") {
+      return (
+        <div className="result-empty">
+          <div>
+            <strong>Could not load the variants</strong>
+            <p>{errorText(result.error)}</p>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => showVariants(result.saved, result.job)}
+            >
+              <Icon name="refresh" />
+              Try again
+            </button>
+          </div>
+        </div>
+      );
+    }
+    if (result.kind === "done") {
+      const { saved, job, voices } = result;
+      const slots = variantSlots(
+        requestedVariants(job, saved),
+        voices,
+        job.status,
+      );
+      const candidates = voices.filter((v) => v.status === "candidate");
+      const kept = voices.find((v) => v.status === "active") || null;
+      const created = voices.length;
+      const note = candidateNote(candidates);
       return (
         <div className="created">
-          <h2 className="created-title">{family}</h2>
-          <div className="take-picks">
-            {made.map(({ v, res }, i) => {
-              const isChosen = chosen === v;
-              return (
-                <div
-                  key={v.id}
-                  className={cx("take-pick", isChosen && "chosen")}
-                >
-                  <span className="variant-name">{`Take ${i + 1}`}</span>
-                  {res.sample_url ? (
-                    <Player src={res.sample_url} label={`${v.name} sample`} />
-                  ) : (
-                    <span className="hint">No sample</span>
-                  )}
-                  {isChosen ? (
-                    <span className="pill ok">
-                      <Icon name="check" />
-                      Kept
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      onClick={() => {
-                        setChosen(v);
-                        setPrimary(family, v.id);
-                      }}
-                    >
-                      Keep this
-                    </button>
-                  )}
-                </div>
-              );
+          <h2 className="created-title">{saved.name}</h2>
+          <p className="hint" id="design-outcome">
+            {outcomeText({
+              requested: slots.length,
+              created,
+              perUnit: limits?.creditsPerUnit || "0",
+              charged: job.charged_credits,
             })}
-          </div>
-          {errors.length ? (
-            <p className="hint">{`${errors.length} take${errors.length > 1 ? "s" : ""} failed: ${errors[0]?.message || "unknown error"}`}</p>
+            {!created && job.error_code
+              ? ` ${errorText({ code: job.error_code })}`
+              : ""}
+          </p>
+          {created ? (
+            <div className="take-picks" style={{ marginTop: "12px" }}>
+              {slots.map((slot) => slotView(slot, candidates))}
+            </div>
+          ) : null}
+          {note ? (
+            <p className="form-note" role="note">
+              {note}
+            </p>
+          ) : null}
+          {pick.phase === "error" ? (
+            <div className="form-error" role="alert">
+              {pick.message}
+            </div>
           ) : null}
           <div className="created-actions">
-            {chosen ? (
+            {kept ? (
               <button
                 type="button"
                 className="btn btn-primary"
+                ref={useRefBtn}
                 onClick={() => {
-                  emit("use-voice", chosen);
+                  emit("use-voice", fromServer(kept));
                   router.push("/speak");
                 }}
               >
                 <Icon name="speak" />
                 Use in Speak
               </button>
-            ) : (
-              <span className="hint">Listen, then keep your favourite.</span>
-            )}
+            ) : candidates.length ? (
+              <span className="hint">
+                Listen to each, then keep your favourite.
+              </span>
+            ) : null}
             <button
               type="button"
               className="btn btn-quiet"
-              onClick={() => {
-                setName("");
-                setDesc("");
-                setResult({ kind: "empty" });
-                nameRef.current?.focus();
-              }}
+              onClick={designAnother}
             >
               Design another
             </button>
@@ -408,12 +635,20 @@ export default function DesignPage({ active }: { active: boolean }) {
       <div className="result-empty">
         <div>
           <GhostWave />
-          <strong>Three takes appear here</strong>
-          <p>Keep the one you like. The others stay as variants in Voices.</p>
+          <strong>Your variants appear here</strong>
+          <p>
+            Listen to each and keep the one you like. The others are deleted.
+          </p>
         </div>
       </div>
     );
   }
+
+  const nameMax = limits?.name.max ?? 60;
+  const descMax = limits?.description.max ?? 1000;
+  const descMin = limits?.description.min ?? 0;
+  const descLen = textLength(desc);
+  const running = result.kind === "designing";
 
   return (
     <section
@@ -425,7 +660,9 @@ export default function DesignPage({ active }: { active: boolean }) {
       <header className="page-head">
         <div>
           <h1>Voice design</h1>
-          <p>Describe a voice, then keep your favourite of three takes.</p>
+          <p>
+            Describe a voice, listen to the variants, then keep your favourite.
+          </p>
         </div>
       </header>
 
@@ -436,6 +673,7 @@ export default function DesignPage({ active }: { active: boolean }) {
           noValidate
           onSubmit={onSubmit}
           onKeyDown={onKeyDown}
+          aria-busy={busy || undefined}
         >
           <div className="field">
             <span className="label">Start from an idea</span>
@@ -462,12 +700,13 @@ export default function DesignPage({ active }: { active: boolean }) {
 
           <div className="field">
             <label className="label" htmlFor="design-name">
-              Name
+              Name{" "}
+              <span className="aside">{`${textLength(name)} / ${nameMax}`}</span>
             </label>
             <input
               className="input"
               id="design-name"
-              maxLength={80}
+              maxLength={nameMax}
               required
               placeholder="For example: Late-night radio host"
               ref={nameRef}
@@ -480,16 +719,20 @@ export default function DesignPage({ active }: { active: boolean }) {
             <label className="label" htmlFor="design-desc">
               Describe the voice{" "}
               <span
-                className="aside"
+                className={cx(
+                  "aside",
+                  descLen > 0 && descLen < descMin && "counter warn",
+                )}
                 id="design-desc-count"
-              >{`${desc.length.toLocaleString()} / 2,000`}</span>
+              >{`${descLen.toLocaleString()} / ${descMax.toLocaleString()}`}</span>
             </label>
             <textarea
               className="textarea"
               id="design-desc"
-              maxLength={2000}
+              maxLength={descMax}
               rows={6}
               required
+              aria-describedby="design-desc-hint"
               placeholder={
                 "Who is speaking? Cover age, pitch, texture, accent, pace and attitude.\n\nFor example: a woman in her 40s with a low, smoky voice and a soft Irish lilt. Unhurried, intimate, a little amused, like she's sharing a secret."
               }
@@ -497,6 +740,9 @@ export default function DesignPage({ active }: { active: boolean }) {
               value={desc}
               onChange={(e) => setDesc(e.target.value)}
             />
+            <p className="hint" id="design-desc-hint">
+              {`At least ${descMin.toLocaleString()} characters.`}
+            </p>
           </div>
 
           <div className="row">
@@ -507,6 +753,7 @@ export default function DesignPage({ active }: { active: boolean }) {
               <select
                 className="select"
                 id="design-lang"
+                ref={langRef}
                 value={lang}
                 onChange={(e) => setLang(e.target.value)}
               >
@@ -543,7 +790,7 @@ export default function DesignPage({ active }: { active: boolean }) {
           </div>
 
           <details className="advanced" id="remix-details" ref={remixRef}>
-            <summary>Start from an existing voice</summary>
+            <summary>Start from a voice</summary>
             <div className="field">
               <span className="label" id="remix-label">
                 Base voice <span className="aside">Optional</span>
@@ -557,7 +804,8 @@ export default function DesignPage({ active }: { active: boolean }) {
                 onClick={chooseBase}
               />
               <p className="hint">
-                Your description is applied on top of this voice&apos;s timbre.
+                A built-in voice, or one of your voices or the Studio voices.
+                Describe what to change about it. Same price per variant.
               </p>
               {baseVoice ? (
                 <button
@@ -572,6 +820,43 @@ export default function DesignPage({ active }: { active: boolean }) {
             </div>
           </details>
 
+          {limits ? (
+            <div className="field">
+              <span className="label" id="variants-label">
+                Variants
+              </span>
+              <div
+                className="segmented"
+                role="group"
+                aria-labelledby="variants-label"
+                aria-describedby="design-estimate"
+                id="design-variants"
+                ref={variantsRef}
+                tabIndex={-1}
+              >
+                {variantChoices(limits).map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-pressed={String(n === variants) as "true" | "false"}
+                    onClick={() => setVariantChoice(n)}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <p className="hint" id="design-estimate" aria-live="polite">
+                <span className="cost-tag">
+                  {estimateLine(limits.creditsPerUnit, variants)}
+                </span>{" "}
+                Only variants that are created are charged.
+                {list?.cap != null
+                  ? ` ${quotaLine(list.count, list.cap)} stored.`
+                  : ""}
+              </p>
+            </div>
+          ) : null}
+
           <div
             className="form-error"
             id="design-error"
@@ -582,17 +867,19 @@ export default function DesignPage({ active }: { active: boolean }) {
           </div>
 
           <div className="composer-foot">
-            <span className="hint">Makes 3 takes. You keep one.</span>
+            <span className="hint">
+              {`Makes ${variants} variant${variants === 1 ? "" : "s"}. You keep one. ${DESIGN_WAIT_HINT}`}
+            </span>
             <button
               type="submit"
               className="btn btn-primary btn-lg"
               id="design-submit"
               title="Ctrl + Enter"
-              disabled={busy}
+              disabled={busy || running}
             >
-              {busy ? <span className="spinner" /> : null}
+              {busy || running ? <span className="spinner" /> : null}
               <span className="btn-text">
-                {busy ? "Designing…" : "Design voice"}
+                {busy ? "Starting…" : running ? "Designing…" : "Design voice"}
               </span>
             </button>
           </div>
@@ -600,12 +887,10 @@ export default function DesignPage({ active }: { active: boolean }) {
 
         <div>
           <div
-            className={cx(
-              "panel result",
-              result.kind === "designing" && "designing",
-            )}
+            className={cx("panel result", running && "designing")}
             id="design-result"
             aria-live="polite"
+            aria-busy={running || result.kind === "loading" || undefined}
           >
             {renderResult()}
           </div>

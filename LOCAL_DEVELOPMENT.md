@@ -209,6 +209,26 @@ scripts/local worker --gemini                            # real Gemini TTS from 
 - `pnpm --dir backend test:integration` writes test users and jobs into this local database. Run `scripts/local reset` before manual frontend testing afterwards. Then run `seed-dialogue` again, make your local user an admin with `bootstrap-admin <user id>`, and grant credits with `POST /v1/admin/orgs/{orgId}/credits/grants`.
 - Start the frontend against the local stack without editing `frontend/.env`: `NEXT_PUBLIC_AUTH_MODE=local NEXT_PUBLIC_API_URL=http://127.0.0.1:5001 NEXT_PUBLIC_DEV_TTS_PREVIEW=false pnpm --dir frontend dev`, then open `http://localhost:3000`.
 
+## Voice Design
+
+Voice design is off everywhere until someone turns it on. The spec is [Phase 6: Voice Design](docs/plans/phase-6-voice-design.md). The local Worker runs it only on request:
+
+```bash
+LOCAL_VOICE_DESIGN_WORKER_ENABLED=true scripts/local worker                                     # mock voice provider, free
+LOCAL_VOICE_DESIGN_WORKER_ENABLED=true LOCAL_VOICE_DESIGN_PROVIDER=gemini scripts/local worker  # real Gemini, costs money
+```
+
+- `LOCAL_VOICE_DESIGN_WORKER_ENABLED` defaults to `false`. When it is off, the local Worker does not handle voice design jobs.
+- `LOCAL_VOICE_DESIGN_PROVIDER` defaults to `mock`, a free in-memory provider that never touches the network. `gemini` takes effect only when the Worker flag above is on. It reads `GEMINI_API_KEY` from `backend/.env`. Each variant is one real `voices.create` call, and each call returns one sample. Every call costs real money and stores a voice in the shared Google project, which holds at most 200. If `backend/.env` has no key, the Worker refuses to start.
+- `scripts/local seed-scenarios` seeds the `voice_design` pricing rule (1200 credits per sample, up to 3 variants) disabled (`enabled: false` in `backend/scripts/seed.ts`). Locally, the rule's `enabled` flag is the only gate on new jobs.
+- Deployed, two switches apply. The Worker routes `voice_design` jobs only when its environment has `VOICE_DESIGN_WORKER_ENABLED=true`. The CDK sets that from `FILM_ASSETS_VOICE_DESIGN_WORKER_ENABLED`, which defaults to `false`. New designs also need the SSM parameter `<prefix>/config/voice-design-enabled` set to `true`. The CDK creates it as `false`. Reconciliation and maintenance need only the Gemini key.
+- While that SSM flag is off, or cannot be read, the deployed API refuses new voice design jobs with 503 `SERVICE_DISABLED`. It still answers a replayed Idempotency-Key. The local API never runs this check.
+- `backend/scripts/import-global-voices.ts` imports the designed voices already in the Google project as GLOBAL voices. It is an operator script. `--admin <user uuid>` is required and must name an active platform admin. `--dry-run` writes nothing. `--limit N` (1–200) caps imports per run. `--local` targets the local database and emulator bucket; without it, the script writes to whatever `DATABASE_URL` and `S3_BUCKET_NAME` name. Every run needs `GEMINI_API_KEY` and reads the real Google project. Never point it at a deployed environment without the owner's say-so.
+
+  ```bash
+  cd backend && GEMINI_API_KEY=<key> node --import tsx scripts/import-global-voices.ts --admin <user id> --local --dry-run
+  ```
+
 ## What the tests establish
 
 - Native local verification passed with PostgreSQL 17.7, the pinned AWS Emulator, actual API and Worker bundles, signed JWTs, FFmpeg and the full start, seed, reset and shutdown lifecycle.

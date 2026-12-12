@@ -3,7 +3,7 @@
 
 import { store } from "@/lib/store";
 import { getModel } from "@/lib/catalog";
-import { devDialoguePreview, LOCAL } from "@/lib/config";
+import { hostedDialogue, LOCAL } from "@/lib/config";
 import {
   GEMINI_TTS_MODEL,
   GEMINI_VOICES,
@@ -52,7 +52,7 @@ export const FALLBACK_VOICES = LOCAL
   : MOCK_FALLBACK_VOICES;
 /** A voice for the i-th new speaker (0-based), cycling through the fallback voices. */
 export const fallbackVoice = (i: number) => {
-  const voices = devDialoguePreview() ? geminiFallbackVoices : FALLBACK_VOICES;
+  const voices = hostedDialogue() ? geminiFallbackVoices : FALLBACK_VOICES;
   return voices[i % voices.length];
 };
 // Used only until the catalog has loaded; the catalog's model limits always win.
@@ -92,7 +92,7 @@ export function loadState(): Script {
     : { model: null, speakers: defaultSpeakers() };
   // Scripts saved before local mode used Gemini's casing have "kore": keep them working.
   const speakers: Speaker[] =
-    LOCAL || devDialoguePreview()
+    LOCAL || hostedDialogue()
       ? st.speakers.map((sp: Speaker) => ({
           ...sp,
           voice: officialVoice(sp.voice),
@@ -148,7 +148,7 @@ export function estimateInput(s: Script, model: string | null) {
   );
   return {
     // Local mode sends Gemini 3.8 Flash TTS scripts, one voice or a dialogue, as the backend's v2 request.
-    ...((LOCAL || devDialoguePreview()) && model === GEMINI_TTS_MODEL
+    ...((LOCAL || hostedDialogue()) && model === GEMINI_TTS_MODEL
       ? { schema_version: 2 }
       : {}),
     service: "tts",

@@ -17,9 +17,11 @@ import {
   geminiExpense,
   geminiModel,
   geminiRateCard,
+  geminiVoices,
+  isDesignedVoiceId,
 } from "../../modules/pricing/estimate.js";
 import type { MockProvider } from "../../modules/jobs/mock-execution.js";
-import { ttsWavMimeType } from "../../modules/jobs/contracts.js";
+import { ttsWavMimeType, voiceId } from "../../modules/jobs/contracts.js";
 
 const endpoint =
   "https://generativelanguage.googleapis.com/v1beta/interactions";
@@ -38,9 +40,14 @@ const snapshot = z.object({
   }),
   input: z.object({
     text: z.string().min(1).max(8000),
-    voice_id: z.literal("Kore"),
+    voice_id: voiceId,
     style: z.string().max(500).optional(),
   }),
+  // Designed voices authorized at admission (find_usable_voice).
+  designed_voices: z
+    .array(z.object({ id: z.uuid(), voice_id: voiceId }))
+    .max(100)
+    .optional(),
 });
 const envelope = z.object({
   status: z.string().optional(),
@@ -161,8 +168,12 @@ export function geminiTts(
         geminiExpense(policy.gemini, 8192, 16384) > ceiling)
     )
       return { kind: "rejected" };
+    const voice = selected.input.voice_id;
+    const usable = isDesignedVoiceId(voice)
+      ? !!selected.designed_voices?.some((entry) => entry.voice_id === voice)
+      : policy.voices.includes(voice) && geminiVoices.includes(voice);
     if (
-      !policy.voices.includes(selected.input.voice_id) ||
+      !usable ||
       Buffer.byteLength(selected.input.text + (selected.input.style ?? "")) >
         policy.max_input_bytes
     )

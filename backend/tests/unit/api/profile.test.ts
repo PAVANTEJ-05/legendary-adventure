@@ -29,7 +29,9 @@ const ORG_ROW = { id: ORG, name: "ravi personal", role: "OWNER" };
 // Spec Setup: "User lookup (the query on users by issuer and auth_sub)" and
 // "Orgs query (the query that names memberships and organizations)". Matched loosely, case-insensitive.
 const isUserLookup = (c: QueryCall) =>
-  /users/i.test(c.text) && !/memberships/i.test(c.text);
+  /users/i.test(c.text) &&
+  !/memberships/i.test(c.text) &&
+  !/platform_admins/i.test(c.text);
 const isOrgsQuery = (c: QueryCall) =>
   /memberships/i.test(c.text) && /organizations/i.test(c.text);
 
@@ -57,10 +59,10 @@ test("PF-01 Me: happy path returns the caller's id and org_id", async () => {
   const res = await call({ method: "GET", path: "/v1/me" });
 
   expect(res.status).toBe(200);
-  expect(res.body).toStrictEqual({ id: USER, org_id: ORG });
+  expect(res.body).toStrictEqual({ id: USER, org_id: ORG, is_admin: false });
 });
 
-test("PF-03 Me: admin status and is_active are not in the answer; the stored email is", async () => {
+test("PF-03 Me: is_active and raw user columns are not in the answer; is_admin and the stored email are", async () => {
   db.current = fakePool({
     ...USER_ROW,
     email: "ravi@example.com",
@@ -71,7 +73,14 @@ test("PF-03 Me: admin status and is_active are not in the answer; the stored ema
   const res = await call({ method: "GET", path: "/v1/me" });
 
   expect(res.status).toBe(200);
-  expect(Object.keys(res.body).sort()).toEqual(["email", "id", "org_id"]);
+  expect(Object.keys(res.body).sort()).toEqual([
+    "email",
+    "id",
+    "is_admin",
+    "org_id",
+  ]);
+  // is_admin comes from platform_admins, not from a column on the user row.
+  expect(res.body.is_admin).toBe(false);
   expect(res.body.email).toBe("ravi@example.com");
   expect(String(res.raw.body)).not.toMatch(/is_platform_admin|is_active/);
 });

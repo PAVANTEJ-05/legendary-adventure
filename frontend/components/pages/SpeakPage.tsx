@@ -13,7 +13,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import {
-  devDialoguePreview,
+  hostedDialogue,
   DEV_TTS_MODEL,
   DEV_TTS_VOICE,
   canEditLibrary,
@@ -117,7 +117,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
   // Model and limits
 
   const preview = devTtsPreview();
-  const dialoguePreview = devDialoguePreview();
+  const dialoguePreview = hostedDialogue();
   const models = getModels("tts");
   const model: string | null = preview
     ? DEV_TTS_MODEL

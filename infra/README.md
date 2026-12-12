@@ -120,36 +120,36 @@ For a failed update, watch CloudFormation for `UPDATE_ROLLBACK_COMPLETE` and ins
 
 ## Deploy the production baseline
 
-Deploy the reviewed source revision into a separate Sydney account/environment as `FilmAssets-prod`. The CDK synthesizer uses qualifier `filmprod` and production enables stack termination protection. The existing release can provision the baseline, including Cognito, read APIs and private storage. In that template the admissions adapter is unavailable, generation queues have disabled mappings, and the preview selector is absent. Production paid TTS needs a separately reviewed production activation path.
+Deploy the reviewed source revision as `FilmAssets-prod` in the operator-approved shared account `371861911846`, Sydney. The production CDK synthesizer uses qualifier `filmprod` and stack termination protection. Dev uses its own `FilmAssets-dev` stack and `filmdev` qualifier. With `FILM_ASSETS_PRODUCTION_AUDIO=true`, the production stack starts both queue mappings and maintenance. Paid dialogue is controlled independently through production SSM and starts off.
 
 ### Prepare the production target
 
-Use a production CLI profile, the approved production account ID, a stable production frontend domain and the approved CloudFormation execution policy. Verify the target Sydney account accepts the configured 1,024 MB Worker. The tested 512 MB exception is dev-only. Isolate production Neon and Cognito from dev, and keep production SSM settings and KMS in the production stack. Use Node and pnpm pinned by the repo. The operator runs the live commands from the repository root.
+Use the production CLI profile, approved account, stable frontend domain and approved CloudFormation execution policy. The operator approved the same 512 MB Worker configuration used in Sydney dev. Isolate production Neon and Cognito from dev, and keep production SSM settings and KMS in the production stack. Use Node and pnpm pinned by the repo.
 
-Configure a dedicated `film-assets-prod` profile against the role in the designated production account. For IAM Identity Center, use `aws configure sso --profile film-assets-prod` and `aws sso login --profile film-assets-prod`. The Identity Center Region is the one hosting the directory, and the deployment Region remains `ap-southeast-2`. [AWS CLI Identity Center setup](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html)
+The `film-assets-prod` profile uses the console-based AWS CLI login. If its session expires, renew it with `aws login --profile film-assets-prod`. The verified console role is `AccountFullAccessRole`. The two profiles share an AWS account and regional quotas, so verify the exact toolkit and application stack names before any mutation. [AWS CLI console login](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html)
 
 ```bash
 set -euo pipefail
-read -rp 'Production AWS CLI profile: ' AWS_PROFILE
-read -rp 'Approved 12-digit production AWS account ID: ' FILM_ASSETS_ACCOUNT
-read -rp 'Stable production HTTPS origin (no trailing slash): ' FILM_ASSETS_FRONTEND_ORIGIN
+export AWS_PROFILE=film-assets-prod FILM_ASSETS_ACCOUNT=371861911846
+export FILM_ASSETS_FRONTEND_ORIGIN=https://legendary-adventure-vercel-xuoj.vercel.app
 read -rp 'Approved production alarm recipient: ' FILM_ASSETS_ALERT_EMAIL
 export AWS_PROFILE FILM_ASSETS_ACCOUNT FILM_ASSETS_FRONTEND_ORIGIN FILM_ASSETS_ALERT_EMAIL
 export AWS_REGION=ap-southeast-2 AWS_DEFAULT_REGION=ap-southeast-2 FILM_ASSETS_STAGE=prod
 export FILM_ASSETS_PHASE4_DEV_PREVIEW=false FILM_ASSETS_MAINTENANCE_SMOKE=false
-export FILM_ASSETS_WORKER_MEMORY_MB=1024
+export FILM_ASSETS_WORKER_MEMORY_MB=512 FILM_ASSETS_PRODUCTION_AUDIO=true
 export FILM_ASSETS_CALLBACK_URL="${FILM_ASSETS_FRONTEND_ORIGIN}/auth/callback"
 export FILM_ASSETS_LOGOUT_URL="$FILM_ASSETS_FRONTEND_ORIGIN"
 unset FILM_ASSETS_COGNITO_PREFIX FILM_ASSETS_GOOGLE_CLIENT_ID FILM_ASSETS_GOOGLE_SECRET_VERSION
 unset FILM_ASSETS_GITHUB_REPO FILM_ASSETS_WORKER_RESERVED_CONCURRENCY
-[[ "$FILM_ASSETS_ACCOUNT" =~ ^[0-9]{12}$ ]]
 test "$(aws sts get-caller-identity --query Account --output text)" = "$FILM_ASSETS_ACCOUNT"
-test "$FILM_ASSETS_ACCOUNT" != 371861911846
+[[ "$(aws sts get-caller-identity --query Arn --output text)" == arn:aws:sts::371861911846:assumed-role/AccountFullAccessRole/* ]]
 ```
 
 ### Prepare production Neon
 
 Identify the production project, branch and direct endpoint in Neon and record a restore point. Run the promoted migration rehearsal against a disposable schema-only branch first. Provision the separate `film_runtime` login before applying grants. Verify TLS with `sslmode=verify-full` on both connections. [Neon migration guidance](https://neon.com/docs/guides/drizzle-migrations)
+
+The verified target is project `rapid-violet-03171066`, branch `production` / `br-sweet-river-bkwsq52d`, database `neondb`, owner `neondb_owner`. The direct host is `ep-lucky-resonance-bk5ymxnw.c-2.ap-southeast-2.aws.neon.tech` and the pooled host adds `-pooler` after the endpoint ID. The owner connected to both with TLS verification. The database had no app tables or Drizzle journal, and `film_runtime` needs provisioning.
 
 Use the confirmed direct owner URL in a private shell. The command below accepts the endpoint and database explicitly. It checks an empty journal or an exact prefix of the promoted Drizzle chain, applies the pending suffix and runtime grants in a transaction, and checks the journal and role privileges before commit. Use `rehearse` to roll back before running `apply`. The script reads the credential from a file descriptor and emits only the migration count.
 
@@ -174,8 +174,9 @@ const input = readFileSync(3, "utf8").trim();
 if (!URL.canParse(input)) throw new Error("Invalid migration URL");
 const url = new URL(input);
 if (!["rehearse", "apply"].includes(mode) ||
-    host !== url.hostname || !host.endsWith(".neon.tech") ||
-    host.includes("-pooler") || host.startsWith("ep-long-king-bkusauw8.") ||
+    host !== url.hostname ||
+    host !== "ep-lucky-resonance-bk5ymxnw.c-2.ap-southeast-2.aws.neon.tech" ||
+    database !== "neondb" || url.username !== "neondb_owner" ||
     database !== decodeURIComponent(url.pathname.slice(1)) ||
     url.searchParams.get("sslmode") !== "verify-full")
   throw new Error("Use the separately verified direct production Neon target");
@@ -240,7 +241,7 @@ For this release expect 23 hashes. Test the pooled `film_runtime` login separate
 
 ### Bootstrap, review and deploy
 
-Check `FilmAssetsProdToolkit` and `/cdk-bootstrap/filmprod/version` in the target account. For initial bootstrap, run the following with the approved attachable IAM policy. Bootstrap creates artifact storage and deployment roles. [CDK bootstrap settings](https://docs.aws.amazon.com/cdk/v2/guide/bootstrapping-customizing.html)
+The read-only preflight found no `FilmAssetsProdToolkit` or `/cdk-bootstrap/filmprod/version`. The existing `FilmAssetsDevToolkit` owns `filmdev`. For initial production bootstrap, use the following command with the approved attachable IAM policy. It creates dedicated production artifact storage and roles. [CDK bootstrap settings](https://docs.aws.amazon.com/cdk/v2/guide/bootstrapping-customizing.html)
 
 ```bash
 read -rp 'Approved production CloudFormation execution policy ARN: ' FILM_ASSETS_CFN_POLICY_ARN
@@ -261,10 +262,23 @@ prod_assembly=$(mktemp -d "${TMPDIR:-/tmp}/film-assets-prod.XXXXXXXX")
 pnpm --dir infra synth FilmAssets-prod --output "$prod_assembly"
 pnpm --dir infra exec cdk --app "$prod_assembly" diff FilmAssets-prod \
   --toolkit-stack-name FilmAssetsProdToolkit --method template
-pnpm --dir infra exec cdk --app "$prod_assembly" deploy FilmAssets-prod \
-  --toolkit-stack-name FilmAssetsProdToolkit --require-approval broadening
+pnpm --dir infra exec cdk --app "$prod_assembly" deploy FilmAssets-prod --exclusively \
+  --toolkit-stack-name FilmAssetsProdToolkit --require-approval broadening \
+  --method prepare-change-set --change-set-name film-assets-prod-release
+aws cloudformation describe-change-set --stack-name FilmAssets-prod \
+  --change-set-name film-assets-prod-release
+```
+
+After verifying the change set targets only `FilmAssets-prod`, apply it and verify the dev stack alongside it. Use `stack-create-complete` for the first deployment and `stack-update-complete` for updates.
+
+```bash
+aws cloudformation execute-change-set --stack-name FilmAssets-prod \
+  --change-set-name film-assets-prod-release
+aws cloudformation wait stack-create-complete --stack-name FilmAssets-prod
 aws cloudformation describe-stacks --stack-name FilmAssets-prod \
   --query 'Stacks[0].{Status:StackStatus,TerminationProtection:EnableTerminationProtection,Outputs:Outputs}'
+aws cloudformation describe-stacks --stack-name FilmAssets-dev \
+  --query 'Stacks[0].{Status:StackStatus,LastUpdated:LastUpdatedTime,Outputs:Outputs}'
 ```
 
 ### Connect and verify
@@ -280,7 +294,7 @@ aws cloudformation describe-stacks --stack-name FilmAssets-prod \
 
    Expect true for email and false for identity. The existing nullable column requires no schema change. Deploy the API from the reviewed assembly and verify that a dev test account with a NULL email gains its verified Cognito email on `GET /v1/me`. In production use the authorized production test account. The prior API remains compatible with the column grant and persisted values if rolled back. Revoke the added email grant only after rolling back the API if the operator elects to remove the permission.
 
-2. Under the production stack's `RuntimeSecretsKeyArn`, store `/film-assets/prod/secrets/database-url` as a SecureString containing the pooled production runtime URL. Confirm `/film-assets/prod/config/live-generation-enabled` reads `false`. Verify zero enabled generation/DLQ mappings and the disabled maintenance schedule before connecting the frontend.
+2. Under the production stack's `RuntimeSecretsKeyArn`, store the pooled database URL, job digest keyring and separate generation and CountTokens credentials as SecureStrings under `/film-assets/prod/secrets/`. Confirm `/film-assets/prod/config/live-generation-enabled` reads `false` for legacy generation. For the audio runtime, verify the two active queue mappings and a successful maintenance run with paid dialogue off before enabling `/film-assets/prod/config/gemini-dialogue-enabled`. The scope `/film-assets/prod/config/gemini-dialogue-org=all` allows eligible funded organizations.
 3. Set Vercel's production public variables using `ApiUrl`, `CognitoPoolId`, `CognitoClientId` and `CognitoDomain` from **FilmAssets-prod**, with region `ap-southeast-2` and auth mode `cognito`. Use the existing Git integration and the [frontend browser checklist](../docs/frontend-auth-handoff.md#browser-smoke-after-your-github-push), substituting production values. Verify health, exact CORS, scoped reads from an authorized test account, sign-out, and SNS delivery. The deployment provisions billable AWS resources under the production account.
 4. If the release fails acceptance, pause cutover. On updates, redeploy the last accepted production assembly and restore the previous Vercel alias target through the operator. Preserve the Neon database, private bucket, Cognito pool and bootstrap. For a first deployment, preserve the stack and review failed CloudFormation events before retrying.
-5. Before enabling paid production TTS, complete the dev smoke and deployed review. The subsequent production change must explicitly enable admission and dispatch, Worker generation, DLQ and recovery under production-scoped quotas, budget, rate card and kill switch. Test that change locally and review the resulting IAM and CDK diff. Production deployment and paid activation are distinct release steps.
+5. Verify the production provider quota, current rate card and monthly budget. Use the production dialogue SSM control to pause new paid work without disabling maintenance, DLQ or output recovery. Capture a hosted paid smoke and billing evidence with an authorized funded account.

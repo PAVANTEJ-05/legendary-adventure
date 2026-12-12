@@ -372,3 +372,58 @@ describe("dialogue estimates may stay approximate", () => {
     log.mockRestore();
   });
 });
+
+describe("designed speaker voices", () => {
+  const designedBody = {
+    ...body,
+    input: {
+      ...body.input,
+      speakers: [
+        { id: "host", voice_id: "Kore" },
+        { id: "guest", voice_id: "voice_guest" },
+      ],
+    },
+  };
+  const usable = (fake: ReturnType<typeof app>["fake"], allowed: boolean) =>
+    fake.respond(/find_usable_voice/, (call: any) => [
+      {
+        voice: allowed && {
+          voice_id: "60000000-0000-4000-8000-000000000001",
+          scope: "GLOBAL",
+          provider: "gemini",
+          provider_voice_id: call.values[2],
+          model: "gemini-3.8-flash-tts",
+          language_code: "en-US",
+        },
+      },
+    ]);
+
+  it("estimates a dialogue with a usable designed voice, checked for the org before and after counting", async () => {
+    const { http, fake } = app(vi.fn());
+    usable(fake, true);
+    const res = await http.post(`/v1/orgs/${ORG}/estimates`).send(designedBody);
+    expect(res.status).toBe(200);
+    expect(fake.find(/find_usable_voice/).map((call) => call.values)).toEqual([
+      [ORG, "gemini", "voice_guest"],
+      [ORG, "gemini", "voice_guest"],
+    ]);
+  });
+
+  it("refuses an unusable designed voice before counting or admitting", async () => {
+    const { http, fake } = app(vi.fn());
+    usable(fake, false);
+    const estimate = await http
+      .post(`/v1/orgs/${ORG}/estimates`)
+      .send(designedBody);
+    expect(estimate.status).toBe(400);
+    expect(estimate.body.error.code).toBe("VOICE_UNAVAILABLE");
+    const job = await http
+      .post(`/v1/orgs/${ORG}/jobs`)
+      .set("Idempotency-Key", "dialogue-designed-1")
+      .send({ ...designedBody, max_authorized_credits: "1000" });
+    expect(job.status).toBe(400);
+    expect(job.body.error.code).toBe("VOICE_UNAVAILABLE");
+    expect(hold.counts).not.toHaveBeenCalled();
+    expect(hold.admit).not.toHaveBeenCalled();
+  });
+});

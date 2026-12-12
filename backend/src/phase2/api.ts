@@ -35,6 +35,9 @@ import {
 import type { SpokenTokenCounter } from "../integrations/gemini/count-tokens.js";
 import { fullGeminiOutputTokens } from "../modules/pricing/dialogue-estimate.js";
 import { manualCreditGrant } from "../modules/credits/grants.js";
+import { findServiceModule } from "../services/registry.js";
+import { voiceRoutes } from "../services/voice-design/routes.js";
+import { resolveDialogueVoices } from "../services/voice-design/resolve-voice.js";
 import {
   adminAccount,
   assetTitle,
@@ -123,8 +126,27 @@ async function membership(db: Query, org: string, user: string, lock = false) {
 const projections = {
   projects: `id, name, status, ${timestamp} AS created_at, trashed_at, purge_after`,
   assets: `id, job_id, project_id, title, media_type, bytes::text, details->>'duration_ms' AS duration_ms, deletion_status AS status, ${timestamp} AS created_at, deletion_requested_at AS trashed_at, purge_after`,
-  jobs: `id, project_id, service, status, reserved_credits::text, charged_credits::text, safe_error_code, ${timestamp} AS created_at`,
+  jobs: `id, project_id, service, status, reserved_credits::text, charged_credits::text, safe_error_code, ${timestamp} AS created_at,
+    CASE WHEN service='voice_design' AND billing_details->>'schema_version'='3'
+      THEN (billing_details->>'items')::int END AS variants`,
 } as const;
+
+/** `variants` (requested voice samples) is part of voice_design jobs only. */
+function jobRow(row: Record<string, unknown>) {
+  if (row.variants !== null && row.variants !== undefined) return row;
+  const rest = { ...row };
+  delete rest.variants;
+  return rest;
+}
+
+/** An active platform admin (the /admin gate). */
+async function isPlatformAdmin(db: Query, user: string) {
+  const result = await db.query(
+    "SELECT 1 FROM platform_admins a JOIN users u ON u.id=a.user_id WHERE u.id=$1 AND a.is_active AND u.is_active",
+    [user],
+  );
+  return Boolean(result.rowCount);
+}
 
 function listing(table: keyof typeof projections, trash: boolean) {
   if (table === "projects")
@@ -162,8 +184,9 @@ async function list(
      ORDER BY created_at DESC,id DESC LIMIT $3`,
     [org, cursor ?? null, limit + 1, unfiled ? null : (project_id ?? null)],
   );
+  const items = result.rows.slice(0, limit);
   return {
-    items: result.rows.slice(0, limit),
+    items: table === "jobs" ? items.map(jobRow) : items,
     next_cursor: result.rows.length > limit ? result.rows[limit - 1].id : null,
   };
 }
@@ -309,13 +332,22 @@ type DialogueAccess = {
 export type Phase2Dependencies = {
   pool?: Pool;
   database?: () => Promise<Pool | undefined>;
-  /** `kind` is passed only for dialogue (schema 2) admissions. */
+  /**
+   * `kind` is passed for dialogue (schema 2) and per-item service module
+   * (schema 3, e.g. voice_design) admissions; legacy TTS passes none.
+   */
   dispatch?: (
     pool: Pool,
     org: string,
     job: string,
-    kind?: "dialogue",
+    kind?: "dialogue" | "item",
   ) => Promise<void>;
+  /**
+   * Deployed only: whether a service module may admit NEW jobs (voice_design:
+   * the config/voice-design-enabled flag). A replay is always answered.
+   * Absent (local mode), the pricing rule's enabled flag decides.
+   */
+  serviceEnabled?: (service: string) => Promise<boolean>;
   admission?: () => Promise<AdmissionConfig | undefined>;
   dialogue?: DialogueAccess;
   openDialogue?: (org: string) => Promise<DialogueAccess | undefined>;
@@ -416,9 +448,10 @@ export function phase2(options: Phase2Dependencies) {
         }
       }
     }
+    const is_admin = await isPlatformAdmin(res.locals.pool as Pool, id);
     res
       .set("Cache-Control", "private, no-store")
-      .json({ id, org_id, email: storedEmail });
+      .json({ id, org_id, email: storedEmail, is_admin });
   });
   router.get("/orgs", async (_req, res) => {
     const db = res.locals.pool as Pool;
@@ -434,6 +467,25 @@ export function phase2(options: Phase2Dependencies) {
     res.locals.org = org;
     next();
   });
+  /** Sends a newly admitted job's first message; a failure is left to repair. */
+  const dispatchAdmitted = async (
+    locals: Record<string, unknown>,
+    job: string,
+    kind?: "dialogue" | "item",
+  ) => {
+    if (!options.dispatch) return;
+    try {
+      const target = [locals.pool as Pool, locals.org as string, job] as const;
+      await (kind
+        ? options.dispatch(...target, kind)
+        : options.dispatch(...target));
+    } catch {
+      // The durable admission succeeded. Maintenance owns delivery repair.
+      console.log(
+        JSON.stringify({ event: "job_dispatch_deferred", job_id: job }),
+      );
+    }
+  };
   const mutation = async <T>(
     locals: Record<string, unknown>,
     run: (db: PoolClient, org: string) => Promise<T>,
@@ -464,7 +516,7 @@ export function phase2(options: Phase2Dependencies) {
         [res.locals.org, uuid.parse(req.params[idKey])],
       );
       if (!result.rowCount) throw missing();
-      res.json(result.rows[0]);
+      res.json(type === "jobs" ? jobRow(result.rows[0]) : result.rows[0]);
     });
   }
   router.get("/orgs/:orgId/credits/balance", async (_req, res) => {
@@ -476,6 +528,20 @@ export function phase2(options: Phase2Dependencies) {
     res.json(result.rows[0]);
   });
   router.post("/orgs/:orgId/estimates", async (req, res) => {
+    // Registered service modules first (services/registry.ts); TTS and
+    // dialogue bodies fall through to the code below unchanged.
+    const serviceModule = findServiceModule(req.body);
+    if (serviceModule) {
+      const input = serviceModule.request.parse(req.body);
+      if (!(await options.admission?.()))
+        throw new ApiError(503, "UNAVAILABLE", "Estimation is unavailable");
+      res.json(
+        await mutation(res.locals, (db, org) =>
+          serviceModule.estimate(db, org, input),
+        ),
+      );
+      return;
+    }
     if (req.body?.schema_version === 2) {
       const input = dialogueRequest.parse(req.body);
       const config = await options.admission?.();
@@ -495,7 +561,16 @@ export function phase2(options: Phase2Dependencies) {
             "PRICING_UNAVAILABLE",
             "Pricing is unavailable",
           );
-        return { price, request: countableDialogue(input, price.policy) };
+        const voices = await resolveDialogueVoices(
+          db,
+          org,
+          input,
+          price.policy,
+        );
+        return {
+          price,
+          request: countableDialogue(input, price.policy, undefined, voices),
+        };
       });
       let approximate = dialogue.approximate === true;
       const counts = await countDialogueTurns(
@@ -517,8 +592,19 @@ export function phase2(options: Phase2Dependencies) {
               prepared.request,
               prepared.price,
             );
-            return estimateDialogue(prepared.request, current.policy, counts)
-              .quote;
+            const voices = await resolveDialogueVoices(
+              db,
+              org,
+              prepared.request,
+              current.policy,
+            );
+            return estimateDialogue(
+              prepared.request,
+              current.policy,
+              counts,
+              undefined,
+              voices,
+            ).quote;
           }),
         ),
       );
@@ -532,6 +618,30 @@ export function phase2(options: Phase2Dependencies) {
     );
   });
   router.post("/orgs/:orgId/jobs", async (req, res) => {
+    const serviceModule = findServiceModule(req.body);
+    if (serviceModule) {
+      const input = serviceModule.admissionRequest.parse(req.body);
+      const key = idempotencyKey.parse(req.get("Idempotency-Key"));
+      const config = await options.admission?.();
+      if (!config)
+        throw new ApiError(503, "UNAVAILABLE", "Admission is unavailable");
+      const identity = {
+        org: res.locals.org as string,
+        user: (res.locals.user as User).id,
+        key,
+      };
+      const acceptNew = options.serviceEnabled
+        ? await options.serviceEnabled(serviceModule.service).catch(() => false)
+        : true;
+      const result = await mutation(res.locals, (db) =>
+        serviceModule.admit(db, identity, input, config, { acceptNew }),
+      );
+      // Per-item jobs go out through claim_item_dispatch (dispatchAdmittedJob "item").
+      if (result.newlyAccepted)
+        await dispatchAdmitted(res.locals, result.response.job_id, "item");
+      res.status(202).json(result.response);
+      return;
+    }
     const request =
       req.body?.schema_version === 2
         ? {
@@ -570,7 +680,12 @@ export function phase2(options: Phase2Dependencies) {
         return {
           kind: "new" as const,
           price,
-          request: countableDialogue(input, price.policy),
+          request: countableDialogue(
+            input,
+            price.policy,
+            undefined,
+            await resolveDialogueVoices(db, org, input, price.policy),
+          ),
         };
       });
       if (preflight.kind === "replay") result = preflight.result;
@@ -621,26 +736,12 @@ export function phase2(options: Phase2Dependencies) {
         admitJob(db, identity, request.input, config),
       );
     }
-    if (result.newlyAccepted && options.dispatch) {
-      try {
-        const target = [
-          res.locals.pool as Pool,
-          res.locals.org as string,
-          result.response.job_id,
-        ] as const;
-        await (request.kind === "dialogue"
-          ? options.dispatch(...target, "dialogue")
-          : options.dispatch(...target));
-      } catch {
-        // The durable admission succeeded. Maintenance owns delivery repair.
-        console.log(
-          JSON.stringify({
-            event: "job_dispatch_deferred",
-            job_id: result.response.job_id,
-          }),
-        );
-      }
-    }
+    if (result.newlyAccepted)
+      await dispatchAdmitted(
+        res.locals,
+        result.response.job_id,
+        request.kind === "dialogue" ? "dialogue" : undefined,
+      );
     res.status(202).json(result.response);
   });
   router.post("/orgs/:orgId/projects", async (req, res) => {
@@ -730,11 +831,8 @@ export function phase2(options: Phase2Dependencies) {
     res.json(asset);
   });
   router.use("/admin", async (_req, res, next) => {
-    const result = await (res.locals.pool as Pool).query(
-      "SELECT 1 FROM platform_admins a JOIN users u ON u.id=a.user_id WHERE u.id=$1 AND a.is_active AND u.is_active",
-      [res.locals.user.id],
-    );
-    if (!result.rowCount) throw forbidden();
+    if (!(await isPlatformAdmin(res.locals.pool as Pool, res.locals.user.id)))
+      throw forbidden();
     next();
   });
   router.post("/admin/orgs/:orgId/credits/grants", async (req, res) => {
@@ -795,5 +893,7 @@ export function phase2(options: Phase2Dependencies) {
       res.status(action === "purge" ? 202 : 204).end();
     });
   }
+  // Voices, catalog and admin voice routes (after the membership and admin gates).
+  router.use(voiceRoutes({ signWav: options.signWav, mutation }));
   return router;
 }

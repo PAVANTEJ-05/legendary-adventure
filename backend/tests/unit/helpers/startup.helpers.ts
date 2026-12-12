@@ -86,6 +86,8 @@ export function makeStartupFakes() {
   const statements: Statement[] = [];
 
   const answer = (text: string) => {
+    // /me's is_admin check: not a platform admin.
+    if (/platform_admins/i.test(text)) return [];
     if (/memberships/i.test(text))
       return [{ org_id: ORG, user_id: USER, role: "OWNER", is_active: true }];
     if (/^\s*select/i.test(text) && /\busers\b/i.test(text))

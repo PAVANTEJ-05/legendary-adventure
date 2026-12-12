@@ -202,7 +202,12 @@ describe.sequential("request chain (serial)", () => {
       );
       expect(n.rows[0].n).toBe(0);
       expect(next.status).toBe(200);
-      expect(next.body).toEqual({ id: A.user, org_id: A.org, email: null });
+      expect(next.body).toEqual({
+        id: A.user,
+        org_id: A.org,
+        email: null,
+        is_admin: false,
+      });
     } finally {
       await OWNER.query("drop trigger if exists it_rq_fault on projects");
       await OWNER.query("drop function if exists it_rq_fault_fn()");

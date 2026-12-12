@@ -149,3 +149,79 @@ test("credit strings and creative input reject values PostgreSQL cannot store", 
     }).success,
   ).toBe(true);
 });
+
+const designedPrice = () =>
+  checkedPrice({
+    id: "00000000-0000-4000-8000-000000000002",
+    model: "gemini-3.8-flash-tts",
+    provider: "gemini",
+    version: 5,
+    credits_per_unit: "500",
+    output_ms_per_input_token: 50,
+    provider_cost_micro_usd_per_unit: "0",
+    estimation_policy: {
+      schema_version: 1,
+      voices: ["Kore"],
+      max_input_bytes: 4096,
+      max_output_ms: 120_000,
+      input_credits_per_thousand: "0",
+      input_micro_usd_per_thousand: "0",
+      fixed_fee_credits: "1",
+      fixed_fee_micro_usd: "0",
+      reservation_buffer_bps: 0,
+      gemini: {
+        input_micro_usd_per_million: "500000",
+        output_micro_usd_per_million: "9000000",
+        valid_until: "2100-01-01T00:00:00Z",
+        max_output_tokens: 3000,
+      },
+    },
+  });
+const designed = {
+  id: "00000000-0000-4000-8000-0000000000d1",
+  voice_id: "voice_abc123",
+  scope: "GLOBAL" as const,
+};
+
+test("a resolved designed voice prices like Kore and is recorded in the snapshot", () => {
+  const price = designedPrice();
+  const kore = estimateCredits({ text: "Hello", voice_id: "Kore" }, price);
+  expect(kore.snapshot).not.toHaveProperty("designed_voices");
+  const voice = estimateCredits(
+    { text: "Hello", voice_id: "voice_abc123" },
+    price,
+    designed,
+  );
+  expect(voice.quote).toEqual(kore.quote);
+  expect(voice.snapshot).toEqual({
+    ...kore.snapshot,
+    designed_voices: [designed],
+  });
+});
+
+test("an unresolved, mismatched or mock designed voice is refused", () => {
+  const price = designedPrice();
+  expect(() =>
+    estimateCredits({ text: "Hello", voice_id: "voice_abc123" }, price),
+  ).toThrow("Voice is unavailable");
+  expect(() =>
+    estimateCredits(
+      { text: "Hello", voice_id: "voice_other" },
+      price,
+      designed,
+    ),
+  ).toThrow("Voice is unavailable");
+  const mock = checkedPrice({
+    ...price,
+    provider: "mock",
+    model: "mock-tts",
+    estimation_policy: { ...price.estimation_policy, gemini: undefined },
+  });
+  expect(() =>
+    estimateCredits(
+      { text: "Hello", voice_id: "voice_abc123" },
+      mock,
+      designed,
+    ),
+  ).toThrow("Voice is unavailable");
+});

@@ -304,3 +304,78 @@ describe("version 2 dialogue planning", () => {
     expect(digest(request)).not.toBe(original);
   });
 });
+
+describe("designed voices in a dialogue", () => {
+  const mixed = (voices: Record<string, string>) =>
+    dialogueRequest.parse({
+      schema_version: 2,
+      service: "tts",
+      model: "gemini-3.8-flash-tts",
+      input: {
+        speakers: Object.entries(voices).map(([id, voice_id]) => ({
+          id,
+          voice_id,
+        })),
+        turns: ["a", "b", "a"]
+          .filter((speaker) => speaker in voices)
+          .map((speaker, index) => ({ speaker, text: `Line ${index}` })),
+      },
+    });
+  const own = {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    voice_id: "voice_own",
+    scope: "ORG" as const,
+  };
+  const global = {
+    id: "00000000-0000-4000-8000-0000000000a2",
+    voice_id: "voice_global",
+    scope: "GLOBAL" as const,
+  };
+
+  it("plans mixed built-in and designed speakers and records only the designed ones", () => {
+    const request = mixed({ a: "Kore", b: "voice_own" });
+    const plan = estimateDialogue(request, price, [40, 40, 40], now, [
+      own,
+      global,
+    ]);
+    expect(plan.snapshot.calls.map((call) => call.voice_ids)).toEqual([
+      ["Kore", "voice_own"],
+    ]);
+    expect(plan.snapshot).toMatchObject({ designed_voices: [own] });
+    const builtIn = estimateDialogue(
+      script("a", "b", "a"),
+      price,
+      [40, 40, 40],
+      now,
+    );
+    expect(builtIn.snapshot).not.toHaveProperty("designed_voices");
+    expect(plan.quote).toEqual(builtIn.quote);
+  });
+
+  it("plans two designed speakers", () => {
+    const plan = estimateDialogue(
+      mixed({ a: "voice_global", b: "voice_own" }),
+      price,
+      [40, 40, 40],
+      now,
+      [own, global],
+    );
+    expect(plan.snapshot).toMatchObject({ designed_voices: [own, global] });
+  });
+
+  it("refuses a designed speaker voice that was not resolved for the org", () => {
+    expect(() =>
+      countableDialogue(mixed({ a: "Kore", b: "voice_other" }), price, now, [
+        own,
+      ]),
+    ).toThrow("Voice is unavailable");
+    expect(() =>
+      countableDialogue(mixed({ a: "Kore", b: "voice_own" }), price, now),
+    ).toThrow("Voice is unavailable");
+    expect(() =>
+      countableDialogue(mixed({ a: "Zephyr", b: "voice_own" }), price, now, [
+        own,
+      ]),
+    ).toThrow("Voice is unavailable");
+  });
+});

@@ -32,6 +32,25 @@ export function workerEnvironment(provider: "gemini" | "mock") {
   };
 }
 
+/**
+ * Voice design in the long-running local Worker: off unless
+ * LOCAL_VOICE_DESIGN_WORKER_ENABLED=true, and the network-free mock voice
+ * provider unless LOCAL_VOICE_DESIGN_PROVIDER=gemini (which also needs
+ * GEMINI_API_KEY in backend/.env).
+ */
+export function voiceDesignEnvironment(
+  env: Record<string, string | undefined>,
+) {
+  const enabled = env.LOCAL_VOICE_DESIGN_WORKER_ENABLED === "true";
+  return {
+    LOCAL_VOICE_DESIGN_WORKER_ENABLED: enabled ? "true" : "false",
+    LOCAL_VOICE_DESIGN_PROVIDER:
+      enabled && env.LOCAL_VOICE_DESIGN_PROVIDER === "gemini"
+        ? "gemini"
+        : "mock",
+  } as const;
+}
+
 export type WorkerLoopSteps = {
   tick: () => Promise<unknown>;
   pollMain: () => Promise<boolean>;

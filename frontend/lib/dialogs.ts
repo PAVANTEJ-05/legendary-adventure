@@ -8,6 +8,10 @@ export type ConfirmRequest = {
   text: string;
   ok: string;
   tone: "primary" | "danger";
+  /** Points shown under the text, e.g. what will be deleted. */
+  list: string[];
+  /** The button focused when the dialog opens. "cancel" for actions that cannot be undone. */
+  focus: "ok" | "cancel";
   resolve: (ok: boolean) => void;
 };
 export type PromptRequest = {
@@ -33,11 +37,15 @@ export function confirmDialog({
   text,
   ok = "Delete",
   tone = "danger",
+  list = [],
+  focus = "ok",
 }: {
   title: string;
   text: string;
   ok?: string;
   tone?: ConfirmRequest["tone"];
+  list?: string[];
+  focus?: ConfirmRequest["focus"];
 }): Promise<boolean> {
   return new Promise((resolve) =>
     set({
@@ -46,6 +54,8 @@ export function confirmDialog({
       text,
       ok,
       tone,
+      list,
+      focus,
       resolve: (v) => {
         set(null);
         resolve(v);
@@ -86,6 +96,9 @@ export function promptDialog({
     }),
   );
 }
+
+/** The open request, or null (for tests and non-React callers). */
+export const currentDialog = () => current;
 
 export function useSystemDialog() {
   return useSyncExternalStore(

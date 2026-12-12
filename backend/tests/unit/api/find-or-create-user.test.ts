@@ -90,7 +90,7 @@ test("FU-01 lets a known user through with its id and org id", async () => {
   const res = await call({ path: "/v1/me" });
 
   expect(res.status).toBe(200);
-  expect(res.body).toEqual({ id: USER, org_id: ORG });
+  expect(res.body).toEqual({ id: USER, org_id: ORG, is_admin: false });
 });
 
 test("FU-02 looks the user up by issuer and subject in a single statement", async () => {
@@ -98,8 +98,9 @@ test("FU-02 looks the user up by issuer and subject in a single statement", asyn
 
   await call({ path: "/v1/me" });
 
-  expect(fake.calls).toHaveLength(1);
-  expect(kinds(fake.calls)).toEqual(["lookup"]);
+  // The lookup, then /me's own platform-admin check (is_admin).
+  expect(fake.calls).toHaveLength(2);
+  expect(kinds(fake.calls)).toEqual(["lookup", "platform_admins"]);
   expect(sent(fake.calls[0], ISSUER)).toBe(true);
   expect(sent(fake.calls[0], "local-owner")).toBe(true);
 });
@@ -142,7 +143,12 @@ test("FU-08 lets a first login through with the ids sent in the users insert", a
     true,
   );
   // A first login has no stored email yet (backup-main added email to Me).
-  expect(res.body).toEqual({ id: users.id, org_id: users.org_id, email: null });
+  expect(res.body).toEqual({
+    id: users.id,
+    org_id: users.org_id,
+    email: null,
+    is_admin: false,
+  });
 });
 
 test("FU-09 creates the account in one transaction on one client", async () => {
@@ -153,8 +159,10 @@ test("FU-09 creates the account in one transaction on one client", async () => {
 
   // Spec: "After the lookup: one BEGIN, four inserts, one COMMIT, in that order and on one
   // client; no ROLLBACK". The order among the four inserts is FU-10 (Hold), so it is not pinned.
+  // The eighth statement is /me's platform-admin check, after the commit.
   const order = kinds(fake.calls);
-  expect(order).toHaveLength(7);
+  expect(order).toHaveLength(8);
+  expect(order[7]).toBe("platform_admins");
   expect(order[0]).toBe("lookup");
   expect(order[1]).toBe("BEGIN");
   expect([...order.slice(2, 6)].sort()).toEqual([
@@ -164,7 +172,7 @@ test("FU-09 creates the account in one transaction on one client", async () => {
     "insert:users",
   ]);
   expect(order[6]).toBe("COMMIT");
-  expect(fake.calls.slice(1).every((c) => c.via === "client")).toBe(true);
+  expect(fake.calls.slice(1, 7).every((c) => c.via === "client")).toBe(true);
   expect(fake.pool.connect).toHaveBeenCalledTimes(1);
   expect(fake.calls.some(isStatement("rollback"))).toBe(false);
 });
@@ -249,7 +257,7 @@ test("FU-20 recovers the users_identity_uq race with the winner's row", async ()
 
   const made = insertColumns(one(isInsertInto("users")));
   expect(res.status).toBe(200);
-  expect(res.body).toEqual({ id: OTHER_U, org_id: OTHER_A });
+  expect(res.body).toEqual({ id: OTHER_U, org_id: OTHER_A, is_admin: false });
   expect(res.body.id).not.toBe(made.id);
 });
 
@@ -266,6 +274,7 @@ test("FU-21 rolls back the race, then reads the user again", async () => {
     "insert:users",
     "ROLLBACK",
     "lookup",
+    "platform_admins",
   ]);
   const lookups = fake.calls.filter(isLookup);
   // Spec: "lookup with the same iss and sub" (a value may be a parameter or a literal).

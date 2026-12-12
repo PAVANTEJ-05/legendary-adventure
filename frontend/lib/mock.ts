@@ -4,9 +4,15 @@
 // Jobs move ACCEPTED -> PROCESSING -> COMPLETED over a few seconds. To try the other outcomes, put a word in the
 // script: "fail" ends the job FAILED (credits returned); "reconcile" leaves it RECONCILING.
 // Audio is synthesised in the browser, so nothing is fetched from anywhere.
+//
+// Voice design (docs/plans/phase-6-voice-design.md, API contract): one job per design, one voice per variant,
+// 1200 credits per created voice. Put "fail" in the description to make every variant fail (nothing charged), or
+// "partial" to make the last one fail. Candidates are kept automatically after 7 days (lowest variant), Trash
+// empties after 15 days, and a voice gets its expiry notice 60 days before it expires.
 
 const DB_KEY = "adcuesta-mock:db";
-const VERSION = 4;
+const VERSION = 5;
+const MAX_ACTIVE_JOBS = 3; // per org, across services
 
 const U = (n: number) => `10000000-0000-4000-8000-00000000000${n}`;
 const O = (n: number) => `20000000-0000-4000-8000-00000000000${n}`;
@@ -40,15 +46,20 @@ const CATALOG: any = {
     },
     {
       service: "voice_design",
-      enabled: false,
+      enabled: true,
       models: [
         {
           id: "mock-voice-design",
           label: "Voice design",
           summary: "A new voice from a description.",
           billing_unit: "voice",
-          credits_per_unit: "12",
-          limits: {},
+          credits_per_unit: "1200",
+          limits: {
+            max_variants: 3,
+            description: { min: 20, max: 1000 },
+            name: { min: 1, max: 60 },
+            org_voice_cap: 50,
+          },
         },
       ],
     },
@@ -67,7 +78,7 @@ const CATALOG: any = {
       ],
     },
     {
-      service: "music",
+      service: "bgm", // the backend's name for music
       enabled: false,
       models: [
         {
@@ -159,6 +170,9 @@ const VOICES = [
 // Seed
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+const ahead = (ms: number) => new Date(Date.now() + ms).toISOString();
+const V = (n: number) =>
+  `60000000-0000-4000-8000-0000000000${String(n).padStart(2, "0")}`;
 const MIN = 60e3,
   HOUR = 3600e3,
   DAY = 86400e3;
@@ -186,7 +200,7 @@ function seed() {
       name: "Ravi's workspace",
       kind: "personal",
       suspended: false,
-      available: 70,
+      available: 5070,
       reserved: 8,
       members: { [U(2)]: "owner" },
     },
@@ -222,7 +236,7 @@ function seed() {
       name: "Studio Team",
       kind: "team",
       suspended: false,
-      available: 169,
+      available: 5169,
       reserved: 7,
       members: { [U(2)]: "owner", [U(3)]: "member" },
     },
@@ -364,6 +378,17 @@ function seed() {
         reason_code: "WELCOME_GRANT",
         created_at: ago(14 * DAY),
       });
+    if (o.id === O(2) || o.id === O(7))
+      ledger.push({
+        id: crypto.randomUUID(),
+        org_id: o.id,
+        kind: "GRANT",
+        available_delta: "5000",
+        reserved_delta: "0",
+        job_id: null,
+        reason_code: "TOP_UP",
+        created_at: ago(13 * DAY),
+      });
   }
 
   // Ravi: every status.
@@ -500,6 +525,169 @@ function seed() {
     ),
   });
 
+  // Voice design: a finished design of Ravi's still waiting for a pick (2 variants, 2400 credits).
+  const designJob = J(++n);
+  jobs.push({
+    id: designJob,
+    org_id: O(2),
+    user_id: U(2),
+    service: "voice_design",
+    model: "mock-voice-design",
+    status: "COMPLETED",
+    project_id: null,
+    input: {
+      name: "Hard-boiled detective",
+      description:
+        "A weary male private detective in his late 50s. Deep, gravelly voice, slow and deliberate.",
+      gender: "male",
+      language_code: "en-US",
+      base_voice: null,
+    },
+    variants: 2,
+    reserved_credits: "2400",
+    charged_credits: "2400",
+    error_code: null,
+    asset_id: null,
+    created_at: ago(2 * DAY),
+    finished_at: ago(2 * DAY - 20e3),
+    sim: { frozen: true },
+  });
+  ledger.push(
+    {
+      id: crypto.randomUUID(),
+      org_id: O(2),
+      kind: "RESERVE",
+      available_delta: "-2400",
+      reserved_delta: "2400",
+      job_id: designJob,
+      reason_code: "JOB_ACCEPTED",
+      created_at: ago(2 * DAY),
+    },
+    {
+      id: crypto.randomUUID(),
+      org_id: O(2),
+      kind: "SETTLE",
+      available_delta: "0",
+      reserved_delta: "-2400",
+      job_id: designJob,
+      reason_code: "JOB_COMPLETED",
+      created_at: ago(2 * DAY - 20e3),
+    },
+  );
+  const voice = (no: number, o: any) =>
+    mockVoice({ id: V(no), voice_id: `voice_mock${no}`, ...o });
+  const voices = [
+    // Studio voices: global, usable by every org, managed by admins (Asha).
+    voice(1, {
+      org_id: null,
+      scope: "global",
+      name: "Studio Narrator",
+      description: "A deep, calm male narrator for documentaries and trailers.",
+      gender: "male",
+      language_code: "en-US",
+      created_at: ago(60 * DAY),
+      expires_at: ahead(300 * DAY),
+    }),
+    voice(2, {
+      org_id: null,
+      scope: "global",
+      name: "Studio Storyteller",
+      description: "A warm British woman reading stories with gentle pacing.",
+      gender: "female",
+      language_code: "en-GB",
+      created_at: ago(59 * DAY),
+      expires_at: ahead(300 * DAY),
+    }),
+    voice(3, {
+      org_id: null,
+      scope: "global",
+      name: "Studio Hindi Anchor",
+      description: "A confident Hindi news anchor, clear and measured.",
+      gender: "female",
+      language_code: "hi-IN",
+      created_at: ago(58 * DAY),
+      expires_at: ahead(300 * DAY),
+    }),
+    // Ravi: one voice in use, one about to expire, a design waiting for a pick, one in Trash.
+    voice(4, {
+      org_id: O(2),
+      name: "Late-night radio host",
+      description:
+        "A woman in her early 40s hosting a late-night jazz radio show. Low, smoky and velvety.",
+      gender: "female",
+      language_code: "en-US",
+      created_at: ago(20 * DAY),
+      picked_at: ago(20 * DAY),
+      last_used_at: ago(1 * DAY),
+      expires_at: ahead(364 * DAY),
+    }),
+    voice(5, {
+      org_id: O(2),
+      name: "Pilot narrator",
+      description:
+        "A friendly man in his late 20s narrating a product explainer. Bright and clear.",
+      gender: "male",
+      language_code: "en-US",
+      created_at: ago(330 * DAY),
+      picked_at: ago(330 * DAY),
+      last_used_at: ago(330 * DAY),
+      expires_at: ahead(26 * DAY),
+      expiry_notified_at: ago(4 * DAY),
+    }),
+    voice(6, {
+      org_id: O(2),
+      status: "candidate",
+      name: "Hard-boiled detective",
+      description:
+        "A weary male private detective in his late 50s. Deep, gravelly voice, slow and deliberate.",
+      gender: "male",
+      language_code: "en-US",
+      job_id: designJob,
+      ordinal: 1,
+      created_at: ago(2 * DAY),
+      candidate_until: ahead(5 * DAY),
+      expires_at: ahead(363 * DAY),
+    }),
+    voice(7, {
+      org_id: O(2),
+      status: "candidate",
+      name: "Hard-boiled detective",
+      description:
+        "A weary male private detective in his late 50s. Deep, gravelly voice, slow and deliberate.",
+      gender: "male",
+      language_code: "en-US",
+      job_id: designJob,
+      ordinal: 2,
+      created_at: ago(2 * DAY),
+      candidate_until: ahead(5 * DAY),
+      expires_at: ahead(363 * DAY),
+    }),
+    voice(8, {
+      org_id: O(2),
+      status: "trashed",
+      name: "Test voice",
+      description: "A quick test of a cheerful young presenter.",
+      gender: "female",
+      language_code: "en-IN",
+      created_at: ago(10 * DAY),
+      picked_at: ago(10 * DAY),
+      expires_at: ahead(355 * DAY),
+      purge_after: ahead(12 * DAY),
+    }),
+    // Studio Team: one voice.
+    voice(9, {
+      org_id: O(7),
+      name: "Trailer voice",
+      description:
+        "A gravelly, intense trailer voice with long dramatic pauses.",
+      gender: "male",
+      language_code: "en-US",
+      created_at: ago(6 * DAY),
+      picked_at: ago(6 * DAY),
+      expires_at: ahead(359 * DAY),
+    }),
+  ];
+
   return {
     version: VERSION,
     users,
@@ -508,7 +696,37 @@ function seed() {
     jobs,
     assets,
     ledger,
+    voices,
     idem: {} as Record<string, any>,
+  };
+}
+
+/** A stored voice: the contract's Voice plus the owning org (null for Studio voices). */
+function mockVoice(o: any) {
+  return {
+    id: o.id ?? crypto.randomUUID(),
+    voice_id:
+      o.voice_id ?? `voice_mock${Math.random().toString(36).slice(2, 12)}`,
+    org_id: null,
+    scope: "org",
+    status: "active",
+    name: "",
+    description: null,
+    gender: null,
+    language_code: null,
+    base_voice: null,
+    job_id: null,
+    ordinal: null,
+    created_at: new Date().toISOString(),
+    picked_at: null,
+    candidate_until: null,
+    last_used_at: null,
+    expires_at: null,
+    expiry_notified_at: null,
+    keepalive_requested_at: null,
+    purge_after: null,
+    has_preview: true,
+    ...o,
   };
 }
 
@@ -664,6 +882,273 @@ function ledgerAdd(
   org.reserved += reserved;
 }
 
+// ---------------------------------------------------------------------------
+// Voice design
+
+const designModel = () =>
+  CATALOG.services.find((s: any) => s.service === "voice_design");
+const ALIVE = ["candidate", "active", "trashed", "purge_pending"];
+
+/** Voices this org may see: its own, and the Studio voices (all of them for an admin, active ones otherwise). */
+const canSee = (v: any, org: any, user: any) =>
+  ALIVE.includes(v.status) &&
+  (v.org_id === org.id ||
+    (v.scope === "global" && (v.status === "active" || user.is_admin)));
+
+/** Stored voices that count toward the org's cap, plus variants still being made. */
+function orgVoiceCount(org: any) {
+  const stored = db.voices.filter(
+    (v: any) => v.org_id === org.id && ALIVE.includes(v.status),
+  ).length;
+  const making = db.jobs
+    .filter(
+      (j: any) =>
+        j.org_id === org.id &&
+        j.service === "voice_design" &&
+        ["ACCEPTED", "PROCESSING"].includes(j.status),
+    )
+    .reduce((sum: number, j: any) => sum + (j.variants || 0), 0);
+  return { stored, making };
+}
+
+/** Checks a voice design request as the backend's contract does. Returns the variants and the unit price. */
+function validateDesign(body: any, org: any, user: any) {
+  const svc = designModel();
+  const m = svc?.models?.[0];
+  if (!svc?.enabled || !m)
+    fail(409, "MODEL_DISABLED", "Voice design is unavailable.");
+  const L = m.limits;
+  const len = (x: any) => [...String(x ?? "").trim()].length;
+  const name = len(body.name);
+  if (name < L.name.min || name > L.name.max)
+    fail(
+      400,
+      "VALIDATION_FAILED",
+      `Give the voice a name of ${L.name.min} to ${L.name.max} characters.`,
+    );
+  const desc = len(body.description);
+  if (desc < L.description.min || desc > L.description.max)
+    fail(
+      400,
+      "VALIDATION_FAILED",
+      `Describe the voice in ${L.description.min} to ${L.description.max.toLocaleString()} characters.`,
+    );
+  const variants = body.variants ?? 2;
+  if (!Number.isInteger(variants) || variants < 1 || variants > L.max_variants)
+    fail(400, "VALIDATION_FAILED", `Choose 1 to ${L.max_variants} variants.`);
+  if (!/^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/.test(body.language_code || ""))
+    fail(400, "VALIDATION_FAILED", "Choose a language.");
+  if (body.gender && !["male", "female", "neutral"].includes(body.gender))
+    fail(400, "VALIDATION_FAILED", "Choose female, male or neutral.");
+  if (body.base_voice) {
+    const base = String(body.base_voice);
+    const builtIn = VOICES.some((v) => v.id === base.toLowerCase());
+    const usable = db.voices.some(
+      (v: any) =>
+        v.voice_id === base &&
+        v.status === "active" &&
+        (v.org_id === org.id || v.scope === "global"),
+    );
+    if (!builtIn && !usable)
+      fail(
+        400,
+        "VALIDATION_FAILED",
+        "The base voice is not available. Choose another voice or remove it.",
+      );
+  }
+  void user;
+  return { variants, per: Number(m.credits_per_unit), model: m.id };
+}
+
+const designEstimate = (per: number, variants: number) => ({
+  estimated_credits: String(per * variants),
+  maximum_credits: String(per * variants),
+  estimated_output_ms: null,
+  per_item_credits: String(per),
+  variants,
+});
+
+/** A design job has run: one voice per variant that worked; charge only those. */
+function finishDesign(job: any, org: any) {
+  const n = job.variants;
+  const failed = new Set<number>(
+    job.sim.outcome === "fail"
+      ? Array.from({ length: n }, (_, i) => i + 1)
+      : job.sim.outcome === "partial" && n > 1
+        ? [n]
+        : [],
+  );
+  let created = 0;
+  for (let ordinal = 1; ordinal <= n; ordinal++) {
+    if (failed.has(ordinal)) continue;
+    created++;
+    db.voices.push(
+      mockVoice({
+        org_id: job.org_id,
+        status: "candidate",
+        ...job.input,
+        job_id: job.id,
+        ordinal,
+        created_at: now(),
+        candidate_until: new Date(Date.now() + 7 * DAY).toISOString(),
+        expires_at: new Date(Date.now() + 365 * DAY).toISOString(),
+      }),
+    );
+  }
+  const reserved = Number(job.reserved_credits);
+  if (!created) {
+    Object.assign(job, {
+      status: "FAILED",
+      error_code: "GENERATION_FAILED",
+      finished_at: now(),
+    });
+    ledgerAdd(org, "RELEASE", reserved, -reserved, job.id, "JOB_FAILED");
+    return;
+  }
+  const charged = Math.min(reserved, job.sim.per * created);
+  Object.assign(job, {
+    status: "COMPLETED",
+    charged_credits: String(charged),
+    finished_at: now(),
+  });
+  ledgerAdd(org, "SETTLE", 0, -charged, job.id, "JOB_COMPLETED");
+  if (reserved > charged)
+    ledgerAdd(
+      org,
+      "RELEASE",
+      reserved - charged,
+      charged - reserved,
+      job.id,
+      "UNUSED_HOLD",
+    );
+}
+
+/** Voice lifecycle by elapsed time. Returns true when something changed. */
+function tickVoices(t: number) {
+  let changed = false;
+  // 7 days without a pick: keep the lowest variant, delete the rest.
+  const lapsed = new Set<string>(
+    db.voices
+      .filter(
+        (v: any) =>
+          v.status === "candidate" &&
+          v.candidate_until &&
+          t >= Date.parse(v.candidate_until),
+      )
+      .map((v: any) => v.job_id),
+  );
+  for (const jobId of lapsed) {
+    const group = db.voices
+      .filter((v: any) => v.job_id === jobId && v.status === "candidate")
+      .sort((a: any, b: any) => a.ordinal - b.ordinal);
+    group.forEach((v: any, i: number) => pickOutcome(v, i === 0));
+    changed = true;
+  }
+  for (const v of db.voices) {
+    if (
+      (v.status === "purge_pending" && t - Date.parse(v.purge_after) > 3000) ||
+      (v.status === "trashed" && t >= Date.parse(v.purge_after))
+    ) {
+      v.status = "deleted";
+      changed = true;
+    }
+    if (v.status !== "active") continue;
+    // Keep: the hidden synthesis runs a few seconds later and resets Google's clock to a full year.
+    if (
+      v.expiry_notified_at &&
+      v.keepalive_requested_at &&
+      Date.parse(v.keepalive_requested_at) >=
+        Date.parse(v.expiry_notified_at) &&
+      t - Date.parse(v.keepalive_requested_at) > 4000
+    ) {
+      v.expires_at = new Date(t + 365 * DAY).toISOString();
+      v.last_used_at = new Date(t).toISOString();
+      v.expiry_notified_at = null;
+      changed = true;
+    }
+    if (v.expires_at && t >= Date.parse(v.expires_at)) {
+      v.status = "expired";
+      changed = true;
+    } else if (
+      v.expires_at &&
+      !v.expiry_notified_at &&
+      Date.parse(v.expires_at) - t < 60 * DAY
+    ) {
+      v.expiry_notified_at = new Date(t).toISOString();
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** Keep one variant (active) or send it to deletion. */
+function pickOutcome(v: any, keep: boolean) {
+  if (keep) {
+    v.status = "active";
+    v.picked_at = now();
+    v.candidate_until = null;
+  } else {
+    v.status = "purge_pending";
+    v.purge_after = now();
+    v.candidate_until = null;
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const voiceView = ({ org_id, ...v }: any) => v;
+
+/** One action on a voice, for the org routes and the admin routes. */
+function voiceAction(v: any, action: string, body: any, scopeOk: boolean) {
+  // As the backend: a Studio (global) voice is read-only on the org routes; admins use /v1/admin/voices.
+  if (!scopeOk) fail(403, "VOICE_READ_ONLY", "Studio voices are read-only.");
+  if (action === "rename") {
+    const name = String(body?.name ?? "").trim();
+    const L = designModel().models[0].limits.name;
+    if ([...name].length < L.min || [...name].length > L.max)
+      fail(
+        400,
+        "VALIDATION_FAILED",
+        `Give the voice a name of ${L.min} to ${L.max} characters.`,
+      );
+    v.name = name;
+  } else if (action === "pick") {
+    if (v.status !== "candidate")
+      fail(409, "INVALID_STATE", "This variant can no longer be picked.");
+    const others = db.voices.filter(
+      (x: any) =>
+        x.job_id === v.job_id && x.id !== v.id && x.status === "candidate",
+    );
+    pickOutcome(v, true);
+    others.forEach((x: any) => pickOutcome(x, false));
+    persist();
+    return {
+      kept: voiceView(v),
+      deleted_ids: others.map((x: any) => x.id),
+    };
+  } else if (action === "trash") {
+    if (v.status !== "active")
+      fail(409, "INVALID_STATE", "Only a voice in use can go to Trash.");
+    v.status = "trashed";
+    v.purge_after = new Date(Date.now() + 15 * DAY).toISOString();
+  } else if (action === "restore") {
+    if (v.status !== "trashed")
+      fail(409, "INVALID_STATE", "This voice is not in Trash.");
+    v.status = "active";
+    v.purge_after = null;
+  } else if (action === "keep") {
+    if (v.status !== "active")
+      fail(409, "INVALID_STATE", "Only a voice in use can be kept.");
+    v.keepalive_requested_at = now();
+  } else if (action === "purge") {
+    v.status = "purge_pending";
+    v.purge_after = now();
+  } else {
+    fail(404, "NOT_FOUND", "No such endpoint.");
+  }
+  persist();
+  return voiceView(v);
+}
+
 /** Move running jobs along by elapsed time. */
 function tick() {
   const t = Date.now();
@@ -680,6 +1165,10 @@ function tick() {
     if (job.status === "PROCESSING" && age > job.sim.runMs) {
       const reserved = Number(job.reserved_credits);
       changed = true;
+      if (job.service === "voice_design") {
+        finishDesign(job, org);
+        continue;
+      }
       if (job.sim.outcome === "fail") {
         Object.assign(job, {
           status: "FAILED",
@@ -742,6 +1231,7 @@ function tick() {
       changed = true;
     }
   }
+  if (tickVoices(t)) changed = true;
   if (changed) persist();
 }
 
@@ -752,7 +1242,10 @@ const jobView = (j: any, full = false) => {
     model: j.model,
     status: j.status,
     project_id: j.project_id,
-    summary: summary(j.input),
+    summary:
+      j.service === "voice_design"
+        ? `${j.input?.name} (${j.variants} variant${j.variants === 1 ? "" : "s"})`
+        : summary(j.input),
     voices: voicesOf(j.input),
     reserved_credits: j.reserved_credits,
     charged_credits: j.charged_credits,
@@ -761,6 +1254,7 @@ const jobView = (j: any, full = false) => {
     created_at: j.created_at,
     finished_at: j.finished_at,
   };
+  if (j.service === "voice_design") out.variants = j.variants;
   if (full) out.input = j.input;
   return out;
 };
@@ -921,11 +1415,72 @@ function route(
       })),
     };
   }
+  if (parts[1] === "admin" && parts[2] === "voices") {
+    if (!user.is_admin) fail(403, "FORBIDDEN", "Admins only.");
+    const [voiceId, action] = parts.slice(3);
+    const globals = db.voices.filter(
+      (v: any) => v.scope === "global" && ALIVE.includes(v.status),
+    );
+    if (!voiceId && method === "GET")
+      return { voices: globals.sort(newest).map(voiceView) };
+    const v =
+      globals.find((x: any) => x.id === voiceId) ||
+      fail(404, "NOT_FOUND", "No such voice.");
+    if (method === "POST" && action && action !== "pick")
+      return voiceAction(v, action, body, true);
+  }
   if (parts[1] !== "orgs" || !parts[2])
     fail(404, "NOT_FOUND", "No such endpoint.");
   const org = orgFor(user, parts[2]);
   const [res, id, sub] = parts.slice(3);
   const mine = (list: any[]) => list.filter((x) => x.org_id === org.id);
+
+  if (res === "catalog" && !id && method === "GET")
+    return structuredClone(CATALOG);
+
+  if (res === "voices") {
+    if (!id && method === "GET") {
+      const scope = qs.get("scope") || "all";
+      const status = qs.get("status");
+      const jobId = qs.get("job_id");
+      const list = db.voices
+        .filter((v: any) => canSee(v, org, user))
+        .filter((v: any) => scope === "all" || v.scope === scope)
+        .filter((v: any) => (status ? v.status === status : true))
+        .filter((v: any) => !jobId || v.job_id === jobId)
+        .sort(newest);
+      return {
+        voices: list.map(voiceView),
+        org_voice_count: orgVoiceCount(org).stored,
+        org_voice_cap: designModel().models[0].limits.org_voice_cap,
+      };
+    }
+    const v =
+      db.voices.find((x: any) => x.id === id && canSee(x, org, user)) ||
+      fail(404, "NOT_FOUND", "No such voice.");
+    if (!sub && method === "GET") return voiceView(v);
+    if (sub === "preview-url" && method === "GET") {
+      if (!v.has_preview) fail(404, "NOT_FOUND", "This voice has no sample.");
+      return {
+        url: synthUrl(`voice:${v.id}`, 5200),
+        expires_at: new Date(Date.now() + 15 * MIN).toISOString(),
+      };
+    }
+    const own = v.org_id === org.id;
+    if (!sub && method === "PATCH") return voiceAction(v, "rename", body, own);
+    if (method === "POST" && ["pick", "trash", "restore", "keep"].includes(sub))
+      return voiceAction(v, sub, body, own);
+    fail(404, "NOT_FOUND", "No such endpoint.");
+  }
+
+  if (
+    res === "estimates" &&
+    method === "POST" &&
+    body?.service === "voice_design"
+  ) {
+    const { variants, per } = validateDesign(body, org, user);
+    return designEstimate(per, variants);
+  }
 
   if (res === "estimates" && method === "POST") {
     if (body?.service !== "tts")
@@ -951,6 +1506,78 @@ function route(
         job_id: j.id,
         status: j.status,
         reserved_credits: j.reserved_credits,
+        service: j.service,
+      };
+    }
+    const running = mine(db.jobs).filter((j) =>
+      ["ACCEPTED", "PROCESSING"].includes(j.status),
+    ).length;
+    if (body?.service === "voice_design") {
+      const { variants, per, model } = validateDesign(body, org, user);
+      if (running >= MAX_ACTIVE_JOBS)
+        fail(409, "ACTIVE_JOB_EXISTS", "Too many generations are running.");
+      const { stored, making } = orgVoiceCount(org);
+      const cap = designModel().models[0].limits.org_voice_cap;
+      if (stored + making + variants > cap)
+        fail(
+          409,
+          "ORG_VOICE_LIMIT",
+          "Your organization has reached its voice limit.",
+        );
+      const est = designEstimate(per, variants);
+      const max = Number(est.maximum_credits);
+      if (Number(body.max_authorized_credits) < max)
+        fail(409, "AUTHORIZATION_TOO_LOW", "The price changed.", {
+          required: est.maximum_credits,
+        });
+      if (org.available < max)
+        fail(402, "INSUFFICIENT_CREDITS", "Not enough credits.", {
+          required: est.maximum_credits,
+          available: String(org.available),
+        });
+      const text = String(body.description).toLowerCase();
+      const job = {
+        id: crypto.randomUUID(),
+        org_id: org.id,
+        user_id: user.id,
+        service: "voice_design",
+        model,
+        status: "ACCEPTED",
+        project_id: body.project_id || null,
+        input: {
+          name: String(body.name).trim(),
+          description: String(body.description).trim(),
+          gender: body.gender || null,
+          language_code: body.language_code,
+          base_voice: body.base_voice || null,
+        },
+        variants,
+        reserved_credits: String(max),
+        charged_credits: null,
+        error_code: null,
+        asset_id: null,
+        created_at: now(),
+        finished_at: null,
+        sim: {
+          per,
+          runMs: 4000 + 1500 * variants,
+          outcome: /\bfail\b/.test(text)
+            ? "fail"
+            : /\bpartial\b/.test(text)
+              ? "partial"
+              : "ok",
+        },
+      };
+      db.jobs.push(job);
+      ledgerAdd(org, "RESERVE", -max, max, job.id, "JOB_ACCEPTED");
+      db.idem[key] = { job_id: job.id, body: JSON.stringify(body) };
+      persist();
+      return {
+        __status: 202,
+        job_id: job.id,
+        status: job.status,
+        reserved_credits: job.reserved_credits,
+        service: job.service,
       };
     }
     if (body?.service !== "tts")
@@ -967,10 +1594,8 @@ function route(
       )
     )
       fail(404, "NOT_FOUND", "That project does not exist.");
-    if (
-      mine(db.jobs).some((j) => ["ACCEPTED", "PROCESSING"].includes(j.status))
-    )
-      fail(409, "ACTIVE_JOB_EXISTS", "A generation is already running.");
+    if (running >= MAX_ACTIVE_JOBS)
+      fail(409, "ACTIVE_JOB_EXISTS", "Too many generations are running.");
     const est = estimate(body.model, body.input);
     const max = Number(est.maximum_credits);
     if (Number(body.max_authorized_credits) < max)

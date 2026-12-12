@@ -10,7 +10,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { canUseVoiceLibrary, devDialoguePreview, SUPPORTS } from "@/lib/config";
+import { canUseVoiceLibrary, hostedDialogue, SUPPORTS } from "@/lib/config";
 import { TAGS } from "@/lib/tokens";
 import { voiceName } from "@/lib/voices";
 import VoiceAvatar from "@/components/VoiceAvatar";
@@ -121,7 +121,7 @@ export default function SpeechBlock({
   actions: BlockActions;
 }) {
   const exprBtn = useRef<HTMLButtonElement>(null);
-  const dialoguePreview = devDialoguePreview();
+  const dialoguePreview = hostedDialogue();
   const noLibrary = !canUseVoiceLibrary();
   const isOpen = (kind: MenuKind) => menu?.kind === kind;
 

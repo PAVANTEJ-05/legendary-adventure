@@ -12,6 +12,7 @@ import { pollLocalQueue } from "./queue-poll.mts";
 import {
   geminiKeyFrom,
   runWorkerLoop,
+  voiceDesignEnvironment,
   workerEnvironment,
   workerProvider,
 } from "./worker-loop.mts";
@@ -329,14 +330,18 @@ async function test() {
 // provider call plus one for its output, so a single poll cannot finish it.
 async function runWorker() {
   const provider = workerProvider(process.argv, process.env);
-  if (provider === "gemini")
+  const voiceDesign = voiceDesignEnvironment(process.env);
+  if (
+    provider === "gemini" ||
+    voiceDesign.LOCAL_VOICE_DESIGN_PROVIDER === "gemini"
+  )
     process.env.GEMINI_API_KEY = geminiKeyFrom(
       await readFile(new URL("../.env", import.meta.url), "utf8").catch(
         () => undefined,
       ),
     );
   else delete process.env.GEMINI_API_KEY;
-  Object.assign(process.env, workerEnvironment(provider));
+  Object.assign(process.env, workerEnvironment(provider), voiceDesign);
   const { sqs } = await clients();
   const { main, dlq } = await queues(sqs, "film-local");
   process.env.SQS_GENERATION_ARN = main.arn;
@@ -352,6 +357,8 @@ async function runWorker() {
     event: "local_worker_started",
     provider,
     ceiling_micro_usd: process.env.LOCAL_DIALOGUE_MAX_MICRO_USD ?? "5000000",
+    voice_design: voiceDesign.LOCAL_VOICE_DESIGN_WORKER_ENABLED === "true",
+    voice_provider: voiceDesign.LOCAL_VOICE_DESIGN_PROVIDER,
   });
   try {
     await runWorkerLoop({

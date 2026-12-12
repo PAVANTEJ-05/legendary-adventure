@@ -46,7 +46,7 @@ export function requestDigest(
   return createHmac("sha256", key).update(canonical).digest("hex");
 }
 
-function requiredDigestKey(keys: DigestKeys, version: number) {
+export function requiredDigestKey(keys: DigestKeys, version: number) {
   const key = keys.keys.get(version);
   if (!key || key.length < 32)
     throw new ApiError(

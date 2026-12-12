@@ -25,6 +25,13 @@ const retainedPath = new RegExp(
 const outputPath = new RegExp(
   `${attemptPath}(original\\.wav|manifest\\.json|calls/[0-9]{3}\\.wav)$`,
 );
+// Voice previews (voice design): an org variant's sample under its attempt and
+// a GLOBAL voice's sample. They are known keys, never job outputs: one is kept
+// while a voices row points at it (preview_key) or while its job may still
+// record it, and it is never removed here (the voice purge owns it).
+const voiceSamplePath = new RegExp(
+  `(?:${attemptPath}variants/[0-9]{1,2}/sample\\.wav|^global/voices/voice_[A-Za-z0-9_-]{1,200}/sample\\.wav)$`,
+);
 const count = z.string().regex(/^\d+$/);
 const totals = z.object({
   objects: count.default("0"),
@@ -96,6 +103,35 @@ export async function inspectStorageInventory(
       [JSON.stringify(parsed)],
     );
     const rows = new Map(observed.rows.map((row) => [row.key, row]));
+    const samples = page.objects.flatMap((object) => {
+      const match = voiceSamplePath.exec(object.key);
+      return match
+        ? [
+            {
+              key: object.key,
+              org_id: match[1] ?? null,
+              job_id: match[2] ?? null,
+            },
+          ]
+        : [];
+    });
+    const keptSamples = new Set(
+      samples.length
+        ? (
+            await pool.query<{ key: string }>(
+              `SELECT k.key FROM unnest($1::text[],$2::uuid[],$3::uuid[]) AS k(key,org_id,job_id)
+               WHERE EXISTS (SELECT 1 FROM voices v WHERE v.preview_key=k.key)
+                  OR EXISTS (SELECT 1 FROM jobs j WHERE j.id=k.job_id AND j.org_id=k.org_id
+                    AND j.status IN ('ACCEPTED','PROCESSING','RECONCILING'))`,
+              [
+                samples.map((sample) => sample.key),
+                samples.map((sample) => sample.org_id),
+                samples.map((sample) => sample.job_id),
+              ],
+            )
+          ).rows.map((row) => row.key)
+        : [],
+    );
     const segments = new Set(
       parsed.filter((entry) => entry.segment).map((entry) => entry.key),
     );
@@ -114,6 +150,11 @@ export async function inspectStorageInventory(
     let orphans = BigInt(scan.orphans);
     for (const object of page.objects) {
       bytes += BigInt(object.bytes);
+      if (voiceSamplePath.test(object.key)) {
+        // Counted as an orphan only when nothing refers to it; never removed here.
+        if (!keptSamples.has(object.key)) orphans++;
+        continue;
+      }
       const row = rows.get(object.key);
       if (row?.kept) continue;
       orphans++;

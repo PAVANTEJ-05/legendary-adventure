@@ -99,6 +99,26 @@ export const platformAdmins = pgTable(
   ],
 );
 
+// Billable services and their billing units (migration 0023). A pricing rule
+// must name a registered (service, billing_unit) pair.
+export const services = pgTable(
+  "services",
+  {
+    service: text().primaryKey().notNull(),
+    billingUnit: text("billing_unit").notNull(),
+    outputKind: text("output_kind").notNull(),
+  },
+  (table) => [
+    unique("services_service_unit_uq").on(table.service, table.billingUnit),
+    check("services_service_check", sql`service ~ '^[a-z][a-z0-9_]{1,63}$'`),
+    check(
+      "services_billing_unit_check",
+      sql`billing_unit IN ('PER_OUTPUT_MINUTE','PER_ITEM')`,
+    ),
+    check("services_output_kind_check", sql`output_kind IN ('audio','voice')`),
+  ],
+);
+
 export const pricingRules = pgTable(
   "pricing_rules",
   {
@@ -128,10 +148,11 @@ export const pricingRules = pgTable(
     }),
     unique("pricing_rules_id_service_uq").on(table.id, table.service),
     unique("pricing_rules_model_uq").on(table.service, table.model),
-    check(
-      "pricing_rules_service_check",
-      sql`service = ANY (ARRAY['tts'::text, 'voice_design'::text, 'sfx'::text, 'bgm'::text])`,
-    ),
+    foreignKey({
+      columns: [table.service, table.billingUnit],
+      foreignColumns: [services.service, services.billingUnit],
+      name: "pricing_rules_service_unit_fk",
+    }),
     check(
       "pricing_rules_provider_check",
       sql`provider = ANY (ARRAY['mock'::text, 'gemini'::text, 'openrouter'::text])`,
@@ -139,10 +160,6 @@ export const pricingRules = pgTable(
     check(
       "pricing_rules_billing_unit_check",
       sql`billing_unit = ANY (ARRAY['PER_OUTPUT_MINUTE'::text, 'PER_ITEM'::text])`,
-    ),
-    check(
-      "pricing_rules_unit_matches_service_ck",
-      sql`((service = ANY (ARRAY['tts'::text, 'sfx'::text, 'bgm'::text])) AND (billing_unit = 'PER_OUTPUT_MINUTE'::text)) OR ((service = 'voice_design'::text) AND (billing_unit = 'PER_ITEM'::text))`,
     ),
   ],
 );
@@ -354,7 +371,8 @@ export const jobs = pgTable(
     index("jobs_accepted_scan_idx")
       .using("btree", table.dispatchDeadline.asc().nullsLast())
       .where(sql`(status = 'ACCEPTED'::text)`),
-    uniqueIndex("jobs_active_per_org_idx")
+    // At most 3 active jobs per org: trigger jobs_active_per_org_limit (0023).
+    index("jobs_active_org_idx")
       .using("btree", table.orgId.asc().nullsLast())
       .where(sql`(status = ANY (ARRAY['ACCEPTED'::text, 'PROCESSING'::text]))`),
     index("jobs_org_history_idx").using(
@@ -1021,6 +1039,370 @@ export const dialogueCalls = pgTable(
       (state = 'READY' AND frames IS NOT NULL AND frames BETWEEN 1 AND 12960000 AND sha256 IS NOT NULL AND sha256 ~ '^[0-9a-f]{64}$')
       OR (state <> 'READY' AND frames IS NULL AND sha256 IS NULL)
     `,
+    ),
+  ],
+);
+
+// One provider call of a per-item job (migration 0023). Guarded transitions
+// and the SQL functions live in the migration.
+export const jobCalls = pgTable(
+  "job_calls",
+  {
+    attemptId: uuid("attempt_id").notNull(),
+    jobId: uuid("job_id").notNull(),
+    ordinal: integer().notNull(),
+    state: text().default("PLANNED").notNull(),
+    holdMicroUsd: bigint("hold_micro_usd", { mode: "bigint" }).notNull(),
+    actualMicroUsd: bigint("actual_micro_usd", { mode: "bigint" }),
+    providerRef: text("provider_ref"),
+    usage: jsonb(),
+    errorCode: text("error_code"),
+    submittedAt: timestamp("submitted_at", {
+      withTimezone: true,
+      mode: "string",
+    }),
+    finishedAt: timestamp("finished_at", {
+      withTimezone: true,
+      mode: "string",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.attemptId, table.ordinal] }),
+    foreignKey({
+      columns: [table.attemptId, table.jobId],
+      foreignColumns: [jobAttempts.id, jobAttempts.jobId],
+    }),
+    index("job_calls_job_idx").using("btree", table.jobId.asc().nullsLast()),
+    index("job_calls_open_idx")
+      .using("btree", table.jobId.asc().nullsLast())
+      .where(sql`(state IN ('PLANNED','SUBMITTED','UNKNOWN','SUCCEEDED'))`),
+    check("job_calls_ordinal_check", sql`ordinal BETWEEN 0 AND 99`),
+    check("job_calls_hold_check", sql`hold_micro_usd > 0`),
+    check("job_calls_actual_check", sql`actual_micro_usd >= 0`),
+    check(
+      "job_calls_state_check",
+      sql`state IN ('PLANNED','SUBMITTED','SUCCEEDED','FAILED','UNKNOWN')`,
+    ),
+    check(
+      "job_calls_provider_ref_check",
+      sql`provider_ref IS NULL OR length(provider_ref) BETWEEN 1 AND 200`,
+    ),
+    check(
+      "job_calls_usage_check",
+      sql`usage IS NULL OR jsonb_typeof(usage) = 'object'`,
+    ),
+    check(
+      "job_calls_error_code_check",
+      sql`error_code ~ '^[A-Z][A-Z0-9_]{1,63}$'`,
+    ),
+    check(
+      "job_calls_lifecycle_ck",
+      sql`
+      ((state = 'PLANNED') <= (submitted_at IS NULL))
+      AND ((state IN ('SUBMITTED','SUCCEEDED','UNKNOWN')) <= (submitted_at IS NOT NULL))
+      AND ((state IN ('SUCCEEDED','FAILED')) = (finished_at IS NOT NULL))
+      AND ((state IN ('SUCCEEDED','FAILED')) = (actual_micro_usd IS NOT NULL))
+      AND ((state = 'SUCCEEDED') = (provider_ref IS NOT NULL))
+      AND ((state = 'FAILED') = (error_code IS NOT NULL))`,
+    ),
+  ],
+);
+
+// Designed voices (migration 0023), separate from audio assets: ORG voices are
+// owned by one organization; GLOBAL voices are imported by a platform admin and
+// usable by every organization.
+export const voices = pgTable(
+  "voices",
+  {
+    id: uuid().defaultRandom().primaryKey().notNull(),
+    scope: text().default("ORG").notNull(),
+    orgId: uuid("org_id"),
+    createdBy: uuid("created_by"),
+    jobId: uuid("job_id"),
+    attemptId: uuid("attempt_id"),
+    ordinal: integer(),
+    projectId: uuid("project_id"),
+    provider: text().notNull(),
+    providerVoiceId: text("provider_voice_id").notNull(),
+    model: text().notNull(),
+    name: text(),
+    description: text(),
+    gender: text(),
+    languageCode: text("language_code"),
+    baseVoice: text("base_voice"),
+    previewKey: text("preview_key"),
+    previewBytes: bigint("preview_bytes", { mode: "bigint" }),
+    previewSha256: text("preview_sha256"),
+    previewDurationMs: integer("preview_duration_ms"),
+    pickedAt: timestamp("picked_at", { withTimezone: true, mode: "string" }),
+    candidateUntil: timestamp("candidate_until", {
+      withTimezone: true,
+      mode: "string",
+    }),
+    status: text().default("CANDIDATE").notNull(),
+    trashedAt: timestamp("trashed_at", { withTimezone: true, mode: "string" }),
+    purgeAfter: timestamp("purge_after", {
+      withTimezone: true,
+      mode: "string",
+    }),
+    purgeRequestedAt: timestamp("purge_requested_at", {
+      withTimezone: true,
+      mode: "string",
+    }),
+    expiredAt: timestamp("expired_at", { withTimezone: true, mode: "string" }),
+    purgedAt: timestamp("purged_at", { withTimezone: true, mode: "string" }),
+    lastUsedAt: timestamp("last_used_at", {
+      withTimezone: true,
+      mode: "string",
+    }),
+    providerExpiresAt: timestamp("provider_expires_at", {
+      withTimezone: true,
+      mode: "string",
+    }).notNull(),
+    expiryNotifiedAt: timestamp("expiry_notified_at", {
+      withTimezone: true,
+      mode: "string",
+    }),
+    keepaliveRequestedAt: timestamp("keepalive_requested_at", {
+      withTimezone: true,
+      mode: "string",
+    }),
+    keepaliveLeaseUntil: timestamp("keepalive_lease_until", {
+      withTimezone: true,
+      mode: "string",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.orgId],
+      foreignColumns: [organizations.id],
+    }),
+    foreignKey({
+      columns: [table.createdBy],
+      foreignColumns: [users.id],
+    }),
+    foreignKey({
+      columns: [table.jobId, table.orgId],
+      foreignColumns: [jobs.id, jobs.orgId],
+      name: "voices_job_fk",
+    }),
+    foreignKey({
+      columns: [table.attemptId, table.jobId],
+      foreignColumns: [jobAttempts.id, jobAttempts.jobId],
+      name: "voices_attempt_fk",
+    }),
+    foreignKey({
+      columns: [table.attemptId, table.ordinal],
+      foreignColumns: [jobCalls.attemptId, jobCalls.ordinal],
+      name: "voices_call_fk",
+    }),
+    foreignKey({
+      columns: [table.projectId, table.orgId],
+      foreignColumns: [projects.id, projects.orgId],
+      name: "voices_project_fk",
+    }),
+    unique("voices_id_org_uq").on(table.id, table.orgId),
+    unique("voices_call_uq").on(table.attemptId, table.ordinal),
+    unique("voices_provider_voice_uq").on(
+      table.provider,
+      table.providerVoiceId,
+    ),
+    unique("voices_preview_key_uq").on(table.previewKey),
+    index("voices_library_idx")
+      .using(
+        "btree",
+        table.orgId.asc().nullsLast(),
+        table.createdAt.desc().nullsFirst(),
+        table.id.desc().nullsFirst(),
+      )
+      .where(sql`(status IN ('CANDIDATE','ACTIVE'))`),
+    index("voices_trash_idx")
+      .using(
+        "btree",
+        table.orgId.asc().nullsLast(),
+        table.trashedAt.desc().nullsFirst(),
+        table.id.desc().nullsFirst(),
+      )
+      .where(sql`(status = 'TRASHED')`),
+    index("voices_job_idx").using("btree", table.jobId.asc().nullsLast()),
+    index("voices_candidate_due_idx")
+      .using("btree", table.candidateUntil.asc().nullsLast())
+      .where(sql`(status = 'CANDIDATE')`),
+    index("voices_purge_due_idx")
+      .using("btree", table.purgeAfter.asc().nullsLast())
+      .where(sql`(status = 'TRASHED')`),
+    index("voices_purge_pending_idx")
+      .using("btree", table.updatedAt.asc().nullsLast())
+      .where(
+        sql`(status = 'PURGE_PENDING' OR (status = 'EXPIRED' AND purged_at IS NULL))`,
+      ),
+    index("voices_expiry_idx")
+      .using("btree", table.providerExpiresAt.asc().nullsLast())
+      .where(sql`(status = 'ACTIVE')`),
+    index("voices_global_idx")
+      .using(
+        "btree",
+        table.createdAt.desc().nullsFirst(),
+        table.id.desc().nullsFirst(),
+      )
+      .where(sql`(scope = 'GLOBAL' AND status = 'ACTIVE')`),
+    index("voices_keepalive_idx")
+      .using("btree", table.keepaliveRequestedAt.asc().nullsLast())
+      .where(sql`(keepalive_requested_at IS NOT NULL)`),
+    index("voices_stored_idx")
+      .using(
+        "btree",
+        table.provider.asc().nullsLast(),
+        table.orgId.asc().nullsLast(),
+      )
+      .where(
+        sql`(status IN ('CANDIDATE','ACTIVE','TRASHED','PURGE_PENDING') OR (status = 'EXPIRED' AND purged_at IS NULL))`,
+      ),
+    check("voices_scope_check", sql`scope IN ('ORG','GLOBAL')`),
+    check(
+      "voices_scope_ck",
+      sql`
+      (scope = 'ORG' AND org_id IS NOT NULL AND job_id IS NOT NULL AND attempt_id IS NOT NULL
+        AND ordinal IS NOT NULL AND candidate_until IS NOT NULL
+        AND (preview_key IS NULL OR preview_key LIKE 'org/%'))
+      OR (scope = 'GLOBAL' AND org_id IS NULL AND created_by IS NOT NULL AND job_id IS NULL
+        AND attempt_id IS NULL AND ordinal IS NULL AND project_id IS NULL AND candidate_until IS NULL
+        AND status <> 'CANDIDATE' AND (preview_key IS NULL OR preview_key LIKE 'global/%'))`,
+    ),
+    check(
+      "voices_base_voice_check",
+      sql`base_voice ~ '^([A-Z][a-z]{1,31}|voice_[A-Za-z0-9_-]{1,190})$'`,
+    ),
+    check(
+      "voices_keepalive_ck",
+      sql`
+      (keepalive_requested_at IS NULL OR (status = 'ACTIVE' AND expiry_notified_at IS NOT NULL))
+      AND (keepalive_lease_until IS NULL OR keepalive_requested_at IS NOT NULL)`,
+    ),
+    check(
+      "voices_status_check",
+      sql`status IN ('CANDIDATE','ACTIVE','TRASHED','PURGE_PENDING','DELETED','EXPIRED')`,
+    ),
+    check("voices_ordinal_check", sql`ordinal BETWEEN 0 AND 99`),
+    check("voices_provider_check", sql`provider IN ('mock','gemini')`),
+    check(
+      "voices_provider_voice_id_check",
+      sql`length(provider_voice_id) BETWEEN 1 AND 200`,
+    ),
+    check("voices_model_check", sql`model ~ '^[a-z0-9][a-z0-9.-]{0,99}$'`),
+    check(
+      "voices_text_ck",
+      sql`
+      (status = 'DELETED' AND name IS NULL AND description IS NULL)
+      OR (status <> 'DELETED' AND name IS NOT NULL AND length(name) BETWEEN 1 AND 60
+          AND ((scope = 'ORG' AND description IS NOT NULL AND length(description) BETWEEN 20 AND 1000)
+            OR (scope = 'GLOBAL' AND (description IS NULL OR length(description) BETWEEN 1 AND 4000))))`,
+    ),
+    check(
+      "voices_gender_check",
+      sql`gender IS NULL OR length(gender) BETWEEN 1 AND 32`,
+    ),
+    check(
+      "voices_language_code_check",
+      sql`
+      (scope = 'GLOBAL' OR language_code IS NOT NULL)
+      AND (language_code IS NULL OR language_code ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$')`,
+    ),
+    check(
+      "voices_preview_ck",
+      sql`
+      (preview_key IS NULL AND preview_bytes IS NULL AND preview_sha256 IS NULL AND preview_duration_ms IS NULL)
+      OR (preview_key IS NOT NULL AND preview_bytes BETWEEN 45 AND 8388608
+          AND preview_sha256 ~ '^[0-9a-f]{64}$' AND preview_duration_ms BETWEEN 1 AND 600000)`,
+    ),
+    check(
+      "voices_candidate_ck",
+      sql`status <> 'CANDIDATE' OR picked_at IS NULL`,
+    ),
+    check(
+      "voices_trash_ck",
+      sql`
+      (status <> 'TRASHED' OR (trashed_at IS NOT NULL AND purge_after IS NOT NULL))
+      AND (status NOT IN ('CANDIDATE','ACTIVE') OR (trashed_at IS NULL AND purge_after IS NULL))`,
+    ),
+    check(
+      "voices_purge_requested_ck",
+      sql`(status IN ('PURGE_PENDING','DELETED')) = (purge_requested_at IS NOT NULL)`,
+    ),
+    check(
+      "voices_expired_ck",
+      sql`(status = 'EXPIRED') = (expired_at IS NOT NULL)`,
+    ),
+    check(
+      "voices_purged_ck",
+      sql`
+      (status = 'EXPIRED' OR (status = 'DELETED') = (purged_at IS NOT NULL))
+      AND (purged_at IS NULL OR preview_key IS NULL)`,
+    ),
+  ],
+);
+
+// One output of a job (migration 0023): exactly one of asset_id or voice_id.
+export const jobOutputs = pgTable(
+  "job_outputs",
+  {
+    jobId: uuid("job_id").notNull(),
+    attemptId: uuid("attempt_id").notNull(),
+    ordinal: integer().notNull(),
+    kind: text().notNull(),
+    assetId: uuid("asset_id"),
+    voiceId: uuid("voice_id"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.attemptId, table.ordinal] }),
+    foreignKey({
+      columns: [table.attemptId, table.jobId],
+      foreignColumns: [jobAttempts.id, jobAttempts.jobId],
+    }),
+    foreignKey({ columns: [table.assetId], foreignColumns: [assets.id] }),
+    foreignKey({ columns: [table.voiceId], foreignColumns: [voices.id] }),
+    unique("job_outputs_asset_uq").on(table.assetId),
+    unique("job_outputs_voice_uq").on(table.voiceId),
+    index("job_outputs_job_idx").using("btree", table.jobId.asc().nullsLast()),
+    check("job_outputs_ordinal_check", sql`ordinal BETWEEN 0 AND 99`),
+    check("job_outputs_kind_check", sql`kind IN ('audio','voice')`),
+    check(
+      "job_outputs_target_ck",
+      sql`num_nonnulls(asset_id, voice_id) = 1
+      AND (kind = 'voice') = (voice_id IS NOT NULL)`,
+    ),
+  ],
+);
+
+// One lease per provider for the Worker's orphan-voice scan (claim_voice_orphan_scan).
+export const voiceOrphanScans = pgTable(
+  "voice_orphan_scans",
+  {
+    provider: text().primaryKey().notNull(),
+    leaseUntil: timestamp("lease_until", {
+      withTimezone: true,
+      mode: "string",
+    }).notNull(),
+  },
+  () => [
+    check(
+      "voice_orphan_scans_provider_check",
+      sql`provider IN ('mock','gemini')`,
     ),
   ],
 );

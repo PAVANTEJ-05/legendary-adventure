@@ -320,7 +320,11 @@ describe("API Startup (f780e6b)", () => {
     });
     expect(poolsAfterSlow).toBe(0);
     expect(retry.status).toBe(200);
-    expect(retry.body).toEqual({ id: USER, org_id: ORG });
+    expect(retry.body).toEqual({
+      id: USER,
+      org_id: ORG,
+      is_admin: expect.any(Boolean),
+    });
     expect(h.fakes.ssmCalls).toHaveLength(2);
     expect(h.fakes.Pool).toHaveBeenCalledTimes(1);
     expect(h.fakes.SSMClient).toHaveBeenCalledTimes(1);

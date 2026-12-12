@@ -8,6 +8,7 @@ import { createPool, transaction } from "../../src/database/client.js";
 import { manualCreditGrant } from "../../src/modules/credits/grants.js";
 import {
   admitJob,
+  MAX_ACTIVE_JOBS_PER_ORG,
   type AdmissionConfig,
 } from "../../src/modules/jobs/admission.js";
 
@@ -505,9 +506,9 @@ test("tenant and project state checks share the admission lock with project tras
   await post(owned).expect(403);
 });
 
-test("only one active job wins and two unresolved jobs block further reservations", async () => {
+test("only three active jobs win and two unresolved jobs block further reservations", async () => {
   const f = await fixture();
-  await grant(f.org, "fund", "6").expect(200);
+  await grant(f.org, "fund", "12").expect(200);
   const submit = (key: string) =>
     f.app
       .post(f.path + "/jobs")
@@ -516,9 +517,11 @@ test("only one active job wins and two unresolved jobs block further reservation
   const first = await Promise.all(
     Array.from({ length: 6 }, (_, i) => submit("unique-" + i)),
   );
-  expect(first.filter((r) => r.status === 202)).toHaveLength(1);
+  expect(first.filter((r) => r.status === 202)).toHaveLength(
+    MAX_ACTIVE_JOBS_PER_ORG,
+  );
   const rejected = first.filter((r) => r.status === 409);
-  expect(rejected).toHaveLength(5);
+  expect(rejected).toHaveLength(6 - MAX_ACTIVE_JOBS_PER_ORG);
   expect(rejected.every((r) => r.body.error.code === "ACTIVE_JOB_LIMIT")).toBe(
     true,
   );
@@ -538,14 +541,39 @@ test("only one active job wins and two unresolved jobs block further reservation
         f.org,
       ])
     ).rows,
-  ).toEqual([{ project_id: null }, { project_id: null }]);
+  ).toEqual(Array.from({ length: 4 }, () => ({ project_id: null })));
   expect(await financialState(f.org)).toEqual({
     available: "0",
     ledger_available: "0",
-    reserved: "6",
-    ledger_reserved: "6",
-    jobs: 2,
-    reservations: 2,
+    reserved: "12",
+    ledger_reserved: "12",
+    jobs: 4,
+    reservations: 4,
+  });
+});
+
+test("allows three active jobs per org and refuses the fourth with the same 409", async () => {
+  const f = await fixture();
+  await grant(f.org, "fund", "30").expect(200);
+  const submit = (key: string) =>
+    f.app
+      .post(f.path + "/jobs")
+      .set("Idempotency-Key", key)
+      .send({ ...f.input, max_authorized_credits: "3" });
+  expect(MAX_ACTIVE_JOBS_PER_ORG).toBe(3);
+  for (let i = 0; i < MAX_ACTIVE_JOBS_PER_ORG; i++)
+    await submit("allowed-" + i).expect(202);
+  const fourth = await submit("fourth").expect(409);
+  expect(fourth.body.error).toMatchObject({
+    code: "ACTIVE_JOB_LIMIT",
+    message: "An active generation already exists",
+  });
+  // A replay of an admitted job is still answered while the org is full.
+  await submit("allowed-0").expect(202);
+  expect(await financialState(f.org)).toMatchObject({
+    reserved: "9",
+    jobs: 3,
+    reservations: 3,
   });
 });
 

@@ -1,31 +1,45 @@
 "use client";
 
-// Voice list (= mountVoiceBrowser): tabs (designed / library), filters and the list.
+// Voice list (= mountVoiceBrowser): tabs (your voices / library), filters and the list.
 // mode 'browse' on the Voices page, 'pick' inside the voice picker dialog.
+// Your voices (GET .../voices): designs waiting for a pick, the org's voices (rename, Trash, the expiry question),
+// the Studio voices every org can use (changed only by admins), and Trash (restore within 15 days).
 
 import Link from "next/link";
 import { useEffect, useMemo, useReducer, useState } from "react";
 import { canUseVoiceLibrary } from "@/lib/config";
-import { useOn } from "@/lib/bus";
+import { emit, useOn } from "@/lib/bus";
 import { errorText } from "@/lib/api";
 import { copyText, debounce, languageName } from "@/lib/format";
 import {
-  deleteVoice,
-  deleteVoices,
+  askPick,
+  askRename,
+  askTrash,
+  fromServer,
   getDesigned,
-  getFamilies,
   getLibrary,
   getLoadErrors,
+  getVoiceList,
+  isAdmin,
+  keepExpiring,
   loadDesigned,
   loadLibrary,
+  restoreFromTrash,
   retryLibrary,
-  setPrimary,
-  variantNo,
   voiceTabs,
-  type Family,
+  type ServerVoice,
   type Voice,
 } from "@/lib/voices";
-import { Icon, Menu, NOT_YET, cx } from "./ui";
+import {
+  TRASH_DAYS,
+  canEditVoice,
+  candidateNote,
+  expiryNote,
+  needsKeepDecision,
+  quotaLine,
+  timeLeft,
+} from "@/lib/design";
+import { Icon, Menu, NOT_YET, cx, type MenuItem } from "./ui";
 import Player from "./Player";
 import VoiceAvatar from "./VoiceAvatar";
 
@@ -58,7 +72,26 @@ export type VoiceBrowserProps = {
 
 /** A mini player for a voice's preview file, or nothing when it has none. */
 const samplePlayer = (v: Voice, label: string) =>
-  v.sample ? <Player src={v.sample} size="mini" label={label} /> : null;
+  v.server ? (
+    v.server.has_preview ? (
+      <Player voiceSample={v.server.id} size="mini" label={label} />
+    ) : null
+  ) : v.sample ? (
+    <Player src={v.sample} size="mini" label={label} />
+  ) : null;
+
+/** Candidates grouped by design job, newest design first. */
+function byJob(candidates: ServerVoice[]) {
+  const groups = new Map<string, ServerVoice[]>();
+  for (const v of candidates) {
+    const key = v.job_id || v.id;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(v);
+  }
+  return [...groups.values()].map((g) =>
+    g.sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0)),
+  );
+}
 
 export default function VoiceBrowser(opts: VoiceBrowserProps) {
   const mode = opts.mode || "browse";
@@ -71,7 +104,6 @@ export default function VoiceBrowser(opts: VoiceBrowserProps) {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [query, setQuery] = useState(""); // the search box; filters.q follows it after a short pause
   const [limit, setLimit] = useState(PAGE);
-  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   const [, rerender] = useReducer((n: number) => n + 1, 0);
 
   useOn("voices", rerender);
@@ -105,28 +137,293 @@ export default function VoiceBrowser(opts: VoiceBrowserProps) {
   const listClass = cx("voice-list", mode === "browse" && "panel");
 
   function renderDesigned() {
+    const list = getVoiceList();
     if (errors.designed && !designed)
       return errorPanel(errors.designed, () => loadDesigned().catch(() => {}));
-    if (!designed) return loadingPanel("Loading your voices…");
+    if (!designed || !list) return loadingPanel("Loading your voices…");
+    const own = list.active.filter((v) => v.scope === "org");
+    const studio = list.active.filter((v) => v.scope === "global");
+    const pick = mode === "pick";
+    const designLink = (text: string, primary = true) => (
+      <Link
+        className={cx("btn", primary && "btn-primary")}
+        href="/design"
+        onClick={() => opts.onNavigate?.()}
+      >
+        {text}
+      </Link>
+    );
     return (
-      <div className={listClass}>
-        {!designed.length ? (
-          <div className="empty-state">
-            <strong>No designed voices yet</strong>
-            Describe a voice and pick your favourite of three takes.
-            <div>
-              <Link
-                className="btn btn-primary"
-                href="/design"
-                onClick={() => opts.onNavigate?.()}
-              >
-                Design a voice
-              </Link>
+      <>
+        <div className="toolbar">
+          {list.cap != null ? (
+            <span
+              className={cx("hint", list.count >= list.cap && "counter warn")}
+              id="voice-quota"
+            >
+              {`${quotaLine(list.count, list.cap)} stored. Voices in Trash count until they are deleted.`}
+            </span>
+          ) : (
+            <span />
+          )}
+          {!pick ? designLink("Design a voice", false) : null}
+        </div>
+
+        {!pick && list.candidates.length ? (
+          <>
+            <div className="subhead">
+              <h3>Waiting for your pick</h3>
             </div>
+            <div className={listClass}>
+              {byJob(list.candidates).map((g) => candidateGroup(g))}
+            </div>
+          </>
+        ) : null}
+        {pick && list.candidates.length ? (
+          <p className="hint" style={{ margin: "0 0 10px" }}>
+            {`${byJob(list.candidates).length === 1 ? "A design is" : `${byJob(list.candidates).length} designs are`} waiting for a pick on the Voices page. Keep a variant to use it here.`}
+          </p>
+        ) : null}
+
+        <div className="subhead">
+          <h3>Your voices</h3>
+        </div>
+        <div className={listClass}>
+          {!own.length ? (
+            <div className="empty-state compact">
+              <strong>No designed voices yet</strong>
+              Describe a voice, listen to the variants and keep your favourite.
+              <div>{designLink("Design a voice")}</div>
+            </div>
+          ) : (
+            own.map((v) => designedRow(v))
+          )}
+        </div>
+
+        {studio.length ? (
+          <>
+            <div className="subhead">
+              <h3>Studio voices</h3>
+              <span className="hint">
+                Made by the studio for every workspace.
+              </span>
+            </div>
+            <div className={listClass}>{studio.map((v) => designedRow(v))}</div>
+          </>
+        ) : null}
+
+        {!pick && list.trashed.length ? (
+          <details className="designed-section" style={{ marginTop: "22px" }}>
+            <summary className="hint">
+              {`Trash (${list.trashed.length}). Restore within ${TRASH_DAYS} days.`}
+            </summary>
+            <div className={listClass} style={{ marginTop: "10px" }}>
+              {list.trashed.map((v) => trashedRow(v))}
+            </div>
+          </details>
+        ) : null}
+      </>
+    );
+  }
+
+  /** One design's variants, each with a sample and "Keep this one". */
+  function candidateGroup(group: ServerVoice[]) {
+    const [first] = group;
+    const note = candidateNote(group);
+    return (
+      <div key={first.job_id || first.id} className="family">
+        <div className="voice-row family-row">
+          <VoiceAvatar id={first.voice_id} designed />
+          <div className="info">
+            <strong>
+              {first.name}
+              <span className="pill designed">{`${group.length} variant${group.length === 1 ? "" : "s"}`}</span>
+            </strong>
+            {note ? <p>{note}</p> : null}
           </div>
-        ) : (
-          getFamilies().map((f) => familyRow(f))
-        )}
+          <span />
+          <span />
+        </div>
+        <div className="variants">
+          {group.map((v) => (
+            <div key={v.id} className="variant-row">
+              {v.has_preview ? (
+                <Player
+                  voiceSample={v.id}
+                  size="mini"
+                  label={`${v.name}, variant ${v.ordinal} sample`}
+                />
+              ) : (
+                <span className="hint">No sample</span>
+              )}
+              <span className="variant-name">{`Variant ${v.ordinal ?? "?"}`}</span>
+              <button
+                className="btn btn-sm btn-primary"
+                type="button"
+                onClick={() => askPick(v, group)}
+              >
+                Keep this one
+              </button>
+              <span />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  /** The keep-or-delete question for a voice that is about to expire. */
+  function expiryQuestion(v: ServerVoice) {
+    const note = expiryNote(v);
+    const editable = canEditVoice(v, isAdmin());
+    return (
+      <div
+        className="design-again"
+        role="group"
+        aria-label={`${v.name} is about to expire`}
+        style={{ margin: "0 18px 12px" }}
+      >
+        <Icon name="alert" />
+        <p className="hint">
+          <strong className={cx(note.urgent && "counter warn")}>
+            {note.text}
+          </strong>{" "}
+          {editable
+            ? "Keep this voice? Keeping is free and gives it another year."
+            : "The studio decides whether to keep it."}
+        </p>
+        {editable ? (
+          <>
+            <button
+              className="btn btn-sm btn-primary"
+              type="button"
+              onClick={() => keepExpiring(v)}
+            >
+              Keep
+            </button>
+            <button
+              className="btn btn-sm btn-quiet btn-danger"
+              type="button"
+              onClick={() => askTrash(v)}
+            >
+              Delete
+            </button>
+          </>
+        ) : null}
+      </div>
+    );
+  }
+
+  /** A usable designed or Studio voice. */
+  function designedRow(sv: ServerVoice) {
+    const v = fromServer(sv);
+    const selected = opts.selectedId === v.id;
+    const studio = sv.scope === "global";
+    const editable = canEditVoice(sv, isAdmin());
+    const asking = needsKeepDecision(sv);
+    const items: MenuItem[] = [
+      ["Copy voice ID", () => copyText(v.id, "Voice ID copied")],
+      [
+        "Design a similar voice",
+        () => {
+          emit("design-prefill", { voice: sv });
+          opts.onNavigate?.();
+        },
+      ],
+    ];
+    if (editable)
+      items.push(["Rename", () => askRename(sv)], "-", [
+        "Move to Trash",
+        () => askTrash(sv),
+        "danger",
+      ]);
+    return (
+      <div key={sv.id} className={cx("family", selected && "selected")}>
+        <div className={cx("voice-row", selected && "selected")}>
+          <VoiceAvatar id={v.id} designed />
+          <div className="info">
+            <strong>
+              {v.name}
+              <span className="pill designed">
+                {studio ? "Studio" : "Designed"}
+              </span>
+              {asking ? <span className="pill error">Expiring</span> : null}
+            </strong>
+            {v.description ? (
+              <p title={v.description}>{v.description}</p>
+            ) : null}
+          </div>
+          <div className="traits">
+            {v.lang ? (
+              <div>
+                <b>{languageName(v.lang)}</b>
+              </div>
+            ) : null}
+            {v.gender ? <div>{v.gender}</div> : null}
+          </div>
+          <div className="actions">
+            {samplePlayer(v, `${v.name} sample`)}
+            {mode === "pick" ? (
+              <button
+                className={cx("btn btn-sm", !selected && "btn-primary")}
+                type="button"
+                onClick={() => opts.onPick?.(v)}
+              >
+                {selected ? "Selected" : "Select"}
+              </button>
+            ) : (
+              <>
+                <button
+                  className="btn btn-sm"
+                  type="button"
+                  title="Use this voice on the Speak page"
+                  onClick={() => opts.onUse?.(v)}
+                >
+                  <Icon name="speak" />
+                  <span className="btn-label">Use</span>
+                </button>
+                <Menu items={items} label={`More actions for ${v.name}`} />
+              </>
+            )}
+          </div>
+        </div>
+        {asking && mode === "browse" ? expiryQuestion(sv) : null}
+      </div>
+    );
+  }
+
+  function trashedRow(v: ServerVoice) {
+    const left = timeLeft(v.purge_after);
+    const editable = canEditVoice(v, isAdmin());
+    return (
+      <div key={v.id} className="voice-row">
+        <VoiceAvatar id={v.voice_id} designed />
+        <div className="info">
+          <strong>
+            {v.name}
+            {v.scope === "global" ? (
+              <span className="pill designed">Studio</span>
+            ) : null}
+          </strong>
+          <p>
+            {left.text && !left.expired
+              ? `Deleted for good in ${left.text}.`
+              : "Being deleted."}
+          </p>
+        </div>
+        <span />
+        <div className="actions">
+          {editable ? (
+            <button
+              className="btn btn-sm"
+              type="button"
+              onClick={() => restoreFromTrash(v)}
+            >
+              <Icon name="refresh" />
+              Restore
+            </button>
+          ) : null}
+        </div>
       </div>
     );
   }
@@ -237,139 +534,6 @@ export default function VoiceBrowser(opts: VoiceBrowserProps) {
     );
   }
 
-  function familyRow(f: Family) {
-    const v = f.primary;
-    const multi = f.variants.length > 1;
-    const selectedVariant = opts.selectedId
-      ? f.variants.find((x) => x.id === opts.selectedId)
-      : null;
-    // A selected variant that is not the primary opens the variant list.
-    const open =
-      toggled[f.name] ?? Boolean(selectedVariant && selectedVariant !== v);
-
-    const toggle = multi ? (
-      <button
-        type="button"
-        className="btn btn-sm btn-quiet variants-toggle"
-        aria-expanded={String(open) as "true" | "false"}
-        onClick={() => setToggled((t) => ({ ...t, [f.name]: !open }))}
-      >
-        {`${f.variants.length} variants`}
-        <Icon name="chevron" className="chev" />
-      </button>
-    ) : null;
-
-    const sel = selectedVariant === v;
-    const actions = (
-      <div className="actions">
-        {samplePlayer(v, `${f.name} sample`)}
-        {mode === "pick" ? (
-          <button
-            className={cx("btn btn-sm", !sel && "btn-primary")}
-            type="button"
-            onClick={() => opts.onPick?.(v)}
-          >
-            {sel ? "Selected" : "Select"}
-          </button>
-        ) : (
-          <>
-            <button
-              className="btn btn-sm"
-              type="button"
-              onClick={() => opts.onUse?.(v)}
-            >
-              Use
-            </button>
-            <Menu
-              items={[
-                ["Copy voice ID", () => copyText(v.id, "Voice ID copied")],
-                [
-                  multi
-                    ? `Delete all ${f.variants.length} variants`
-                    : "Delete voice",
-                  () => deleteVoices(f.variants, f.name),
-                  "danger",
-                ],
-              ]}
-            />
-          </>
-        )}
-      </div>
-    );
-
-    const variants = multi ? (
-      <div className="variants" hidden={!open}>
-        {f.variants.map((x) => {
-          const isPrimary = x === v;
-          const right =
-            mode === "pick" ? (
-              <button
-                className={cx(
-                  "btn btn-sm",
-                  opts.selectedId !== x.id && "btn-quiet",
-                )}
-                type="button"
-                onClick={() => opts.onPick?.(x)}
-              >
-                {opts.selectedId === x.id ? "Selected" : "Select"}
-              </button>
-            ) : isPrimary ? null : (
-              <button
-                className="btn btn-sm btn-quiet btn-icon btn-danger"
-                type="button"
-                title="Delete this variant"
-                aria-label={`Delete ${x.name}`}
-                onClick={() => deleteVoices([x], x.name)}
-              >
-                <Icon name="trash" />
-              </button>
-            );
-          return (
-            <div
-              key={x.id}
-              className={cx("variant-row", isPrimary && "is-primary")}
-            >
-              {samplePlayer(x, `${x.name} sample`)}
-              <span className="variant-name">{`Variant ${variantNo(x.name) || f.variants.indexOf(x) + 1}`}</span>
-              {isPrimary ? (
-                <span className="pill ok">
-                  <Icon name="check" />
-                  Primary
-                </span>
-              ) : (
-                <button
-                  className="btn btn-sm"
-                  type="button"
-                  onClick={() => setPrimary(f.name, x.id)}
-                >
-                  Set as primary
-                </button>
-              )}
-              {right}
-            </div>
-          );
-        })}
-      </div>
-    ) : null;
-
-    return (
-      <div key={f.name} className={cx("family", selectedVariant && "selected")}>
-        <div className="voice-row family-row">
-          <VoiceAvatar id={v.id} designed />
-          <div className="info">
-            <strong>{f.name}</strong>
-            {v.description ? (
-              <p title={v.description}>{v.description}</p>
-            ) : null}
-          </div>
-          {toggle || <span />}
-          {actions}
-        </div>
-        {variants}
-      </div>
-    );
-  }
-
   function voiceRow(v: Voice) {
     const selected = Boolean(
       opts.selectedId &&
@@ -436,28 +600,6 @@ export default function VoiceBrowser(opts: VoiceBrowserProps) {
                 <Icon name="speak" />
                 <span className="btn-label">Use</span>
               </button>
-              {v.designed ? (
-                <>
-                  <button
-                    className="btn btn-sm btn-quiet btn-icon"
-                    type="button"
-                    title="Copy voice ID"
-                    aria-label={`Copy ID of ${v.name}`}
-                    onClick={() => copyText(v.id, "Voice ID copied")}
-                  >
-                    <Icon name="copy" />
-                  </button>
-                  <button
-                    className="btn btn-sm btn-quiet btn-icon btn-danger"
-                    type="button"
-                    title="Delete voice"
-                    aria-label={`Delete ${v.name}`}
-                    onClick={() => deleteVoice(v)}
-                  >
-                    <Icon name="trash" />
-                  </button>
-                </>
-              ) : null}
             </>
           )}
         </div>
@@ -473,7 +615,7 @@ export default function VoiceBrowser(opts: VoiceBrowserProps) {
             const count =
               t === "designed"
                 ? designed
-                  ? getFamilies().length
+                  ? designed.length
                   : null
                 : library?.length;
             return (

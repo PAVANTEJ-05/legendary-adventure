@@ -7,7 +7,7 @@ Target the operator-designated AWS dev account ending in `1846` in `ap-southeast
 | Area | Last recorded evidence | Remaining acceptance |
 | --- | --- | --- |
 | Sydney infrastructure | `FilmAssets-dev` reached `UPDATE_COMPLETE` with the dialogue API, 512 MB Worker and provider alarm. Health and tokenless profile checks passed. Scheduled maintenance completed with zero invariant mismatches. | Validate the signed-in browser and private S3 path on the intended hosted origin. |
-| Neon and secrets | 23 matching migration hashes through 0022, verified restricted pooled runtime login and a December application cap of USD 10. The CountTokens credential passed a live probe and pricing version 2 is installed. The branch expires December 17, 2026 at 07:08:40 UTC. | Capture actual provider usage and credit settlement for the operator's automatic dialogue clip. |
+| Neon and secrets | 23 matching migration hashes through 0022, verified restricted pooled runtime login and a December application cap of USD 25. The CountTokens credential passed a live probe and pricing version 2 is installed. The branch expires December 17, 2026 at 07:08:40 UTC. | Record provider tier and quota for production planning. |
 | Auth and integration | Sydney localhost managed login, scoped API reads, HTTP 204 preflight and delivered SNS test email. Frontend Cognito flow, cursor paging, credit precision and WAV download passed with local browser fixtures. | Confirm the Vercel stable domain and run hosted OAuth, API and S3 checks. [Frontend operator handoff](frontend-auth-handoff.md) |
 | Gemini TTS | The authorized Sydney dev job completed once, settled 3 credits, and published an original WAV verified against PostgreSQL and its manifest. The operator played and downloaded it from the signed-in localhost frontend. Paid SSM controls were reset. | Record project tier and quota values. [Smoke evidence](#verified-sydney-one-job-execution) |
 | Final review | Repository re-review passed. Hosted email backfill, SNS delivery and the one-job execution have evidence. | Complete deployed independent review and the separate Phase 5 hosted acceptance. |
@@ -176,7 +176,7 @@ The [dev database and runtime parameters](#verified-dev-database-and-runtime-con
 
 Complete the [dev account and toolkit preflight](../infra/README.md#operator-preflight-in-the-dev-account) and retain the last deployed CDK assembly. Confirm the active Google AI Studio project, tier, RPM, TPM and RPD. Record the approved monthly application cap in integer micro-USD independently of the Google console cap. The published December exposure bound for one request is 151,552 micro-USD. Revalidate current rates before approving a request. [Provider spike record](provider-spikes.md)
 
-The operator confirmed that the Google console cap is configured and approved a default PostgreSQL cap of USD 10 per UTC month for deployed dev. Apply it during dev setup using [the cap statement below](#change-or-renew-the-monthly-cap). The per-job smoke ceiling and permission to enable paid generation are separate.
+The operator confirmed that the Google console cap is configured and raised the PostgreSQL cap for deployed dev to USD 25 per UTC month. Apply it using [the cap statement below](#change-or-renew-the-monthly-cap). The per-job smoke ceiling and permission to enable paid generation are separate.
 
 On a first deployment, run the [baseline wiring deployment](../infra/README.md#bootstrap-and-deploy-dev) with `FILM_ASSETS_PHASE4_DEV_PREVIEW=false`. Wait for the stack to create the runtime KMS key and leave both queue mappings disabled. Prepare the database and parameters below before redeploying with the preview enabled.
 
@@ -360,7 +360,7 @@ Version 1 is installed on `phase4-sydney-dev` with Gemini admission enabled and 
 In the same dev psql session, set the approved value in integer micro-USD. This statement creates the current UTC month's row if needed or updates only its limit. Existing committed cost and open holds remain recorded. A lower cap takes effect on the next authorization check and can block new submissions while existing exposure exceeds the new limit. An already authorized request can still finish. The Worker requires a budget row for each new UTC month.
 
 ```sql
-\set cap 10000000
+\set cap 25000000
 INSERT INTO platform_budgets (month, limit_micro_usd)
 VALUES (date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')::date, :'cap')
 ON CONFLICT (month) DO UPDATE
@@ -551,9 +551,11 @@ The operator explicitly directed Codex to execute the Sydney deployment on Decem
 
 The paid dialogue preflight found no CountTokens parameter, no v2 pricing card and zero eligible dialogue jobs. The existing Gemini database control is enabled without a pause. The December budget has a 10,000,000 micro-USD limit, 1,142 committed and zero reserved. Project-specific billing and quota still need confirmation in Google AI Studio. The public December Standard rate and full model window imply 151,552 micro-USD of modeled exposure for one call. [Google model limits](https://aistudio.google.com/docs/models/gemini-3.8-flash-tts#specifications) · [Google pricing](https://aistudio.google.com/docs/pricing#gemini-3.8-flash-tts)
 
-For routine dialogue, `gemini-dialogue-org` identifies the permitted Cognito organization and `gemini-dialogue-enabled=true` opens quote, admission and automatic paid execution for that organization. To pause routine dialogue, set `gemini-dialogue-enabled=false` and read it back. The Worker also rechecks the organization and flag before sending each paid call. `gemini-preview-job` remains the exact-job selector for v1 single-voice TTS.
+For routine dialogue, `gemini-dialogue-enabled=true` opens quote, admission and automatic paid execution for the scope in `gemini-dialogue-org`. The scope accepts one Cognito organization UUID or the exact value `all`. With `all`, authenticated dev organizations can get quotes and can queue jobs only if their wallet covers the credit hold. Paid execution uses the shared PostgreSQL provider budget. To pause routine dialogue, set `gemini-dialogue-enabled=false` and read it back. The Worker rechecks the scope and flag before each paid call. `gemini-preview-job` remains the exact-job selector for v1 single-voice TTS.
 
 The operator confirmed automatic paid clip generation from the localhost frontend after the routine-dialogue deployment. [Deployment, pricing and operator evidence](../SESSION_LOG.md#2026-12-12--routine-paid-dialogue-in-sydney-dev)
+
+On December 12, the operator approved all eligible Sydney dev organizations under the existing USD 10 shared monthly budget. The API and Worker code update is deployed and `gemini-dialogue-org=all` is verified. API health and the hosted estimate preflight passed for `https://legendary-adventure-vercel-xuoj.vercel.app`. The operator had registered the hosted origin manually in Cognito, API Gateway and S3. Those resources were outside this change set. Keep those values in mind when reviewing later infrastructure changes. [Rollout evidence](../SESSION_LOG.md#2026-12-12--hosted-dev-dialogue-for-funded-organizations)
 
 Keep the current stack's frontend, Cognito, SNS and retention options when synthesizing. To use a stable HTTPS dev alias, set the exact origin, callback and logout URLs according to the [infra guide](../infra/README.md#bootstrap-and-deploy-dev) and ensure API Gateway and S3 use that origin. Confirm the existing profile and account, then run the [512 MB preview synth, diff and deploy commands](#deploy-the-preview-with-the-paid-flag-off). Expect two Lambda code updates, one disabled dialogue admission parameter, API IAM for the dedicated counter, and one Gemini limit alarm on the existing SNS topic. Review the diff for unexpected changes before deploying. Confirm health 200, tokenless profile 401, authenticated profile, one successful maintenance pass with zero invariant mismatches, and both paid controls still off.
 

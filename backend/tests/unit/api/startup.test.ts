@@ -298,7 +298,7 @@ test("SU-12 the first /v1 request reads the address from SSM, decrypted (worked 
 
   // Assert
   expect(res.status).toBe(200);
-  expect(res.body).toEqual({ id: USER, org_id: ORG });
+  expect(res.body).toEqual({ id: USER, org_id: ORG, is_admin: false });
   expect(fakes.ssmSend).toHaveBeenCalledTimes(1);
   expect(fakes.ssmSend.mock.calls[0][0].constructor.name).toBe(
     "GetParameterCommand",
@@ -311,7 +311,8 @@ test("SU-12 the first /v1 request reads the address from SSM, decrypted (worked 
     connectionString: DB_URL,
   });
   const lookups = fakes.statements.filter(
-    (s) => /\busers\b/i.test(s.text) && !/memberships/i.test(s.text),
+    (s) =>
+      /\busers\b/i.test(s.text) && !/memberships|platform_admins/i.test(s.text),
   );
   expect(lookups).toHaveLength(1);
   expect(lookups[0].on).toBe(fakes.pools[0]);
@@ -349,7 +350,8 @@ test("SU-14 later requests reuse the pool and do not call SSM again", async () =
   expect(fakes.ssmSend).toHaveBeenCalledTimes(1);
   expect(fakes.Pool).toHaveBeenCalledTimes(1);
   const lookups = fakes.statements.filter(
-    (s) => /\busers\b/i.test(s.text) && !/memberships/i.test(s.text),
+    (s) =>
+      /\busers\b/i.test(s.text) && !/memberships|platform_admins/i.test(s.text),
   );
   expect(lookups).toHaveLength(3);
   for (const lookup of lookups) expect(lookup.on).toBe(fakes.pools[0]);

@@ -4,6 +4,7 @@ import { SnsAction } from "aws-cdk-lib/aws-cloudwatch-actions";
 import type { HttpApi } from "aws-cdk-lib/aws-apigatewayv2";
 import * as iam from "aws-cdk-lib/aws-iam";
 import type { Function } from "aws-cdk-lib/aws-lambda";
+import * as logs from "aws-cdk-lib/aws-logs";
 import type { Topic } from "aws-cdk-lib/aws-sns";
 import type { Queue } from "aws-cdk-lib/aws-sqs";
 
@@ -112,7 +113,9 @@ export function configureMonitoring(
     "ProviderAuthError",
     "TerminalFailures",
     "LedgerMismatch",
-    ...(stage === "dev" ? ["DialogueProviderLimitBreach"] : []),
+    ...(stage === "dev" || maintenanceActive
+      ? ["DialogueProviderLimitBreach"]
+      : []),
   ]) {
     alarm(
       metricName,
@@ -123,6 +126,29 @@ export function configureMonitoring(
         period: minute,
         statistic: "Sum",
       }),
+    );
+  }
+  // Voice design events are structured Worker log lines, e.g.
+  // console.log(JSON.stringify({ event: "voice_purge_failed", ... })).
+  // A stage namespace keeps dev and prod apart without a log dimension.
+  for (const [metricName, event, threshold, period] of [
+    ["VoiceDesignCallFailed", "voice_design_call_failed", 3, 15],
+    ["VoicePurgeFailed", "voice_purge_failed", 2, 60],
+    ["VoiceKeepaliveFailed", "voice_keepalive_failed", 1, 15],
+    // An untracked designed voice still holds a provider slot; the operator decides.
+    ["VoiceOrphanFound", "voice_orphan_found", 1, 60],
+  ] as const) {
+    const filter = new logs.MetricFilter(stack, `${metricName}Filter`, {
+      logGroup: worker.logGroup,
+      filterPattern: logs.FilterPattern.stringValue("$.event", "=", event),
+      metricNamespace: `FilmAssets/${stage}`,
+      metricName,
+      metricValue: "1",
+    });
+    alarm(
+      metricName,
+      filter.metric({ period: Duration.minutes(period), statistic: "Sum" }),
+      threshold,
     );
   }
   alarm(

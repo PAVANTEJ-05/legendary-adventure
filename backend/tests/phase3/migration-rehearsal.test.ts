@@ -1,13 +1,16 @@
-// Migration rehearsal for 0021_dialogue_output_finalization and
+// Migration rehearsal for 0021_dialogue_output_finalization,
 // 0022_dialogue_dead_letter_storage (BILLING_PROTOCOL §1, phase 4 plan
-// milestone 4). Two throwaway databases on the local Postgres:
+// milestone 4) and 0023_voice_design (docs/plans/phase-6-voice-design.md).
+// Two throwaway databases on the local Postgres:
 //   upgraded  0000..0020 with the runtime grants of that time, the scenario
 //             seed (scripts/seed.ts) plus v1 jobs admitted through the API and
 //             driven through the Worker SQL functions into every state, then
-//             0021..0022 and the full runtime grants. Every existing row must
-//             be byte-identical and every in-flight v1 job must still finish
-//             with exactly one SETTLE or RELEASE.
-//   empty     0000..0022 and the full runtime grants on a fresh database. Its
+//             0021..0022 and the runtime grants of that time. Every existing
+//             row must be byte-identical and every in-flight v1 job must still
+//             finish with exactly one SETTLE or RELEASE. Then new in-flight v1
+//             and v2 (dialogue) jobs, 0023 and the full runtime grants, with
+//             the same checks under 0023's service guards.
+//   empty     0000..0023 and the full runtime grants on a fresh database. Its
 //             catalog must match the upgraded one exactly.
 // The shared film_local database is only used as the marker connection that
 // creates and drops these databases.
@@ -32,7 +35,10 @@ import { grantLocalRuntime } from "../../scripts/local-runtime-grants.js";
 import { disposablePool } from "../../scripts/local-target.js";
 import { createApp } from "../../src/app.js";
 import { createPool } from "../../src/database/client.js";
+import { dialogueDefaults } from "../../src/modules/jobs/dialogue.js";
 import { checkWorkspaceInvariants } from "../../src/modules/jobs/verified-purge.js";
+import { geminiModel } from "../../src/modules/pricing/estimate.js";
+import { tokenCountSettings } from "../../src/modules/pricing/token-counts.js";
 
 // scripts/seed.ts always writes to the target that local-target.ts returns
 // (film_local). While `seedTarget.url` is set, that target is this test's
@@ -107,10 +113,82 @@ const replaced = [
   "recover_dialogue_execution(uuid,integer)",
   "resolve_dialogue_dead_letter(uuid)",
 ];
+// Grants that arrived with 0023 (voice design) in runtime-grants.sql: six
+// statements on services, the per-item job functions, the voice functions,
+// voices and job_calls.
+const grantsIn0023 = /services|_item_|voice|job_calls/;
+const grants0023 = 6;
 // Grants that arrived together with 0021 (commit f349196) in runtime-grants.sql.
-const grantsAfter0020 =
-  /claim_dialogue_output|fail_dialogue_output|settle_dialogue_output|\(frames\)/;
-const grantsAfter0015 = /dialogue|tts_token_|\(estimated_cost_micro_usd\)/;
+const grantsAfter0020 = new RegExp(
+  /claim_dialogue_output|fail_dialogue_output|settle_dialogue_output|\(frames\)/
+    .source +
+    "|" +
+    grantsIn0023.source,
+);
+const grantsAfter0015 = new RegExp(
+  /dialogue|tts_token_|\(estimated_cost_micro_usd\)/.source +
+    "|" +
+    grantsIn0023.source,
+);
+// Functions added by 0023, and the four existing ones it gives a service guard.
+const added0023 = [
+  "begin_item_call(uuid,uuid,uuid,integer,integer)",
+  "begin_item_job(uuid,integer,bigint)",
+  "cancel_item_calls(job_attempts)",
+  "check_voice_capacity(uuid,text,integer)",
+  "claim_item_dispatch(uuid,integer)",
+  "claim_item_reconciliation(uuid,integer)",
+  "claim_voice_keepalive(uuid,uuid,integer)",
+  "claim_voice_orphan_scan(text,integer)",
+  "claim_voice_purge(uuid,uuid)",
+  "close_item_job(jobs,job_attempts,text)",
+  "expire_voice(uuid,uuid)",
+  "find_usable_voice(uuid,text,text)",
+  "finish_voice_purge(uuid,uuid)",
+  "guard_active_jobs_per_org()",
+  "guard_job_calls()",
+  "guard_voices()",
+  "import_global_voice(uuid,text,text,text,text,text,text,text,timestamp with time zone,text,bigint,text,integer)",
+  "item_owns_job(jobs,uuid,uuid)",
+  "keep_global_voice(uuid,uuid)",
+  "keep_voice(uuid,uuid)",
+  "lock_item_job(uuid)",
+  "lock_org_voice(uuid,uuid)",
+  "lock_voice(uuid,uuid,boolean)",
+  "notify_voice_expiry(uuid,uuid)",
+  "pick_voice(uuid,uuid)",
+  "purge_global_voice(uuid,uuid)",
+  "record_item_call(uuid,uuid,uuid,integer,text,text,integer,integer,integer,text)",
+  "record_item_dispatch(uuid,timestamp with time zone)",
+  "record_item_voice(uuid,uuid,uuid,integer,text,timestamp with time zone,text,bigint,text,integer)",
+  "record_voice_expiry(uuid,uuid,timestamp with time zone)",
+  "record_voice_use(uuid,uuid)",
+  "recover_item_job(uuid,integer)",
+  "release_item_call_hold(uuid,date,bigint,bigint)",
+  "rename_global_voice(uuid,uuid,text)",
+  "rename_voice(uuid,uuid,text)",
+  "require_platform_admin(uuid)",
+  "resolve_item_dead_letter(uuid)",
+  "resolve_voice_candidates(uuid,uuid)",
+  "restore_global_voice(uuid,uuid)",
+  "restore_voice(uuid,uuid)",
+  "settle_item_job(uuid,uuid,uuid)",
+  "trash_global_voice(uuid,uuid)",
+  "trash_voice(uuid,uuid)",
+];
+const guarded0023 = [
+  "claim_mock_dispatch(uuid,uuid,integer)",
+  "expire_mock_admission(uuid,uuid)",
+  "lock_dialogue_job(uuid)",
+  "lock_mock_execution_job(uuid)",
+];
+const tables0023 = [
+  "job_calls",
+  "job_outputs",
+  "services",
+  "voice_orphan_scans",
+  "voices",
+];
 
 type Journal = {
   entries: { idx: number; tag: string; when: number; breakpoints: boolean }[];
@@ -134,6 +212,7 @@ const jobs: Record<string, { org: string; id: string }> = {};
 const tokens: Record<string, Owner> = {};
 let before: Snapshot;
 let catalogAt0020: Catalog;
+let catalogAt0022: Catalog;
 let catalogUpgraded: Catalog;
 let invariantsBefore: Record<string, number>;
 
@@ -529,7 +608,7 @@ it("builds a 0020 database holding the scenario seed and v1 jobs in every state"
       )
     ).rows[0].fn,
   ).toBeNull();
-  await grantsAt(db, grantsAfter0020, 2);
+  await grantsAt(db, grantsAfter0020, 2 + grants0023);
 
   // The scenario seed: 7 orgs, legacy jobs in all states, two price versions.
   await timed("scenario seed", async () => {
@@ -725,11 +804,9 @@ it("builds a 0020 database holding the scenario seed and v1 jobs in every state"
 
 it("applies 0021 and 0022 without changing any existing row, balance, rate snapshot or grant", async () => {
   const db = ownerPool();
-  // The production path: the stock migrator on the real folder applies only
-  // what is pending, then scripts/runtime-grants.sql.
-  await timed("migrate 0021-0022", () =>
-    migrate(drizzle(db), { migrationsFolder }),
-  );
+  // The stock migrator applies only what is pending (here up to 0022; 0023
+  // is rehearsed below), then scripts/runtime-grants.sql of that time.
+  await timed("migrate 0021-0022", () => migrateThrough(db, 22));
   expect(await appliedMigrations(db)).toEqual(await expectedMigrations(22));
 
   const after = await snapshot(db);
@@ -786,9 +863,9 @@ it("applies 0021 and 0022 without changing any existing row, balance, rate snaps
   for (const key of replaced)
     expect(newBy.get(key)!.acl).toContain("film_runtime:EXECUTE");
 
-  await timed("runtime grants", () => grantLocalRuntime(db));
-  catalogUpgraded = await catalog(db);
-  const granted = bySignature(catalogUpgraded.functions);
+  await timed("runtime grants", () => grantsAt(db, grantsIn0023, grants0023));
+  catalogAt0022 = await catalog(db);
+  const granted = bySignature(catalogAt0022.functions);
   for (const key of [...added, ...replaced]) {
     const fn = granted.get(key)!;
     expect(fn, key).toMatchObject({
@@ -808,7 +885,7 @@ it("applies 0021 and 0022 without changing any existing row, balance, rate snaps
   ).rows;
   expect(runtimeCan.every((row) => row.runtime && !row.public)).toBe(true);
   // The grants change nothing but the 0021 additions.
-  const { functions: grantedFunctions, columns, ...rest } = catalogUpgraded;
+  const { functions: grantedFunctions, columns, ...rest } = catalogAt0022;
   const { columns: upgradedColumns, ...upgradedRest } = newRest;
   expect(rest).toEqual(upgradedRest);
   const columnAcl = (rows: typeof columns) =>
@@ -1100,13 +1177,511 @@ it("leaves in-flight v1 jobs to the v1 Worker: each ends with exactly one SETTLE
   });
 }, 60_000);
 
-it("installs 0000-0022 and the runtime grants cleanly on an empty database", async () => {
+// The API with dialogue (schema 2) admission enabled, as dialogue-admission.test.ts builds it.
+function dialogueAppFor(sub: string) {
+  return request(
+    createApp(() => {}, {
+      pool: runtimePool(),
+      issuer,
+      clientId: "film-local",
+      scope,
+      currentClaims: () => ({
+        iss: issuer,
+        sub,
+        client_id: "film-local",
+        token_use: "access",
+        scope,
+      }),
+      admission: async () => ({
+        settings: {
+          JOB_DISPATCH_DEADLINE_MINUTES: 30,
+          MAX_RECONCILING_JOBS_PER_ORG: 2,
+        },
+        digests: { current: 1, keys: new Map([[1, Buffer.alloc(32, 7)]]) },
+      }),
+      dialogue: {
+        count: async () => 10,
+        executionReady: true,
+        settings: tokenCountSettings.parse({
+          requestsPerMinute: 48,
+          counterRevision: "rehearsal-v1",
+        }),
+      },
+    }),
+  );
+}
+
+type Rows = Record<string, unknown>[];
+/** Rows keyed by `key`: which were added, removed or changed. */
+function rowDiff(
+  before: Rows,
+  after: Rows,
+  key: (row: Rows[number]) => string,
+) {
+  const old = new Map(before.map((row) => [key(row), JSON.stringify(row)]));
+  const now = new Map(after.map((row) => [key(row), JSON.stringify(row)]));
+  return {
+    added: [...now.keys()].filter((k) => !old.has(k)).sort(),
+    removed: [...old.keys()].filter((k) => !now.has(k)).sort(),
+    changed: [...old.keys()]
+      .filter((k) => now.has(k) && now.get(k) !== old.get(k))
+      .sort(),
+  };
+}
+
+const flight: Record<string, { org: string; id: string }> = {};
+const dialogueClaims: Record<
+  string,
+  { attempt_id: string; token: string; ordinal: number }
+> = {};
+let v1Snapshot: Record<string, string>;
+
+it("upgrades the seeded 0022 database to 0023 without changing existing rows, balances, rate snapshots or grants", async () => {
+  const db = ownerPool();
+  expect(await appliedMigrations(db)).toEqual(await expectedMigrations(22));
+
+  // In-flight work at 0022 (one active job per org then): v1 jobs and v2
+  // dialogue jobs admitted through the API.
+  await timed("0022 in-flight jobs", async () => {
+    const h = await fundedOrg();
+    flight.v1Accepted = { org: h.org, id: await h.submit("h-accepted") };
+    const { ticket } = await call<{ ticket: string | null }>(
+      "SELECT claim_mock_dispatch($1,$2,60)::text AS ticket",
+      [h.org, flight.v1Accepted.id],
+    );
+    expect(
+      (
+        await call<{ ok: boolean }>(
+          "SELECT record_mock_dispatch($1,$2,$3,60) AS ok",
+          [h.org, flight.v1Accepted.id, ticket],
+        )
+      ).ok,
+    ).toBe(true);
+    const i = await fundedOrg();
+    flight.v1Processing = { org: i.org, id: await i.submit("i-processing") };
+    tokens.v1Processing = await claimExecution(flight.v1Processing.id);
+    v1Snapshot = await beginSubmission(
+      flight.v1Processing.id,
+      tokens.v1Processing,
+    );
+    const k = await fundedOrg();
+    flight.v1Undispatched = {
+      org: k.org,
+      id: await k.submit("k-undispatched"),
+    };
+
+    // A v2 (dialogue) price for Gemini and two dialogue customers.
+    const { id: rule } = (
+      await db.query(
+        `INSERT INTO pricing_rules(service,provider,model,billing_unit,enabled)
+         VALUES ('tts','gemini',$1,'PER_OUTPUT_MINUTE',true)
+         ON CONFLICT (service,model) DO UPDATE SET enabled=true RETURNING id`,
+        [geminiModel],
+      )
+    ).rows[0];
+    await db.query(
+      `INSERT INTO pricing_rule_ledger(pricing_rule_id,version,credits_per_unit,output_ms_per_input_token,
+         provider_cost_micro_usd_per_unit,estimation_policy,reason)
+       SELECT $1,coalesce(max(version),0)+1,500,550,0,$2,'Migration rehearsal dialogue price'
+       FROM pricing_rule_ledger WHERE pricing_rule_id=$1`,
+      [
+        rule,
+        {
+          schema_version: 2,
+          voices: ["Kore", "Puck"],
+          limits: dialogueDefaults,
+          gemini: {
+            input_micro_usd_per_million: "1000000",
+            output_micro_usd_per_million: "18000000",
+            valid_until: new Date(Date.now() + 86_400_000).toISOString(),
+            max_output_tokens: 13926,
+          },
+        },
+      ],
+    );
+    await db.query(
+      `INSERT INTO provider_controls(provider,enabled) VALUES ('gemini',true)
+       ON CONFLICT (provider) DO UPDATE SET enabled=true, paused_reason=NULL, paused_at=NULL`,
+    );
+    const dialogueJob = async (name: string) => {
+      const app = dialogueAppFor("rehearsal-v2-" + randomUUID());
+      const org = (await app.get("/v1/me").expect(200)).body.org_id as string;
+      await admin
+        .post("/v1/admin/orgs/" + org + "/credits/grants")
+        .set("Idempotency-Key", "rehearsal-v2-fund")
+        .send({ credits: "1000", reason: "Migration rehearsal" })
+        .expect(200);
+      const { job_id } = (
+        await app
+          .post("/v1/orgs/" + org + "/jobs")
+          .set("Idempotency-Key", name)
+          .send({
+            schema_version: 2,
+            service: "tts",
+            model: geminiModel,
+            input: {
+              speakers: [{ id: "a", voice_id: "Kore" }],
+              turns: [{ speaker: "a", text: "One rehearsal line." }],
+            },
+            max_authorized_credits: "1000",
+          })
+          .expect(202)
+      ).body;
+      return { org, id: job_id as string };
+    };
+    flight.v2Accepted = await dialogueJob("v2-accepted");
+    flight.v2Processing = await dialogueJob("v2-processing");
+    const claim = (
+      await call<{ claim: typeof dialogueClaims.x | null }>(
+        "SELECT begin_dialogue_call($1,180,1000000) AS claim",
+        [flight.v2Processing.id],
+      )
+    ).claim;
+    expect(claim).not.toBeNull();
+    dialogueClaims.v2Processing = claim!;
+  });
+  const states = async () =>
+    Object.fromEntries(
+      await Promise.all(
+        Object.entries(flight).map(async ([name, job]) => [
+          name,
+          (await jobRow(job.id)).status,
+        ]),
+      ),
+    );
+  expect(await states()).toEqual({
+    v1Accepted: "ACCEPTED",
+    v1Processing: "PROCESSING",
+    v1Undispatched: "ACCEPTED",
+    v2Accepted: "ACCEPTED",
+    v2Processing: "PROCESSING",
+  });
+  const invariants0022 = await checkWorkspaceInvariants(db);
+  expect(invariants0022).toMatchObject({
+    wallet_mismatches: 0,
+    budget_mismatches: 0,
+  });
+  const catalog0022 = await catalog(db);
+  expect(catalog0022).toEqual(catalogAt0022); // new jobs only, no schema change
+  const before0023 = await snapshot(db);
+
+  // The production path: the stock migrator on the real folder applies only
+  // what is pending (0023), then scripts/runtime-grants.sql.
+  await timed("migrate 0023", () => migrate(drizzle(db), { migrationsFolder }));
+  expect(await appliedMigrations(db)).toEqual(await expectedMigrations(23));
+  const after = await snapshot(db);
+  const ledgerTable = "drizzle.__drizzle_migrations";
+  expect(after.rows[ledgerTable]).toHaveLength(24);
+  expect(
+    before0023.rows[ledgerTable]!.filter(
+      (row) => !after.rows[ledgerTable]!.includes(row),
+    ),
+  ).toEqual([]);
+  // Every existing row is unchanged; only the 0023 tables are new, and only
+  // the services registry holds rows.
+  const newTables = tables0023.map((t) => "public." + t);
+  for (const table of Object.keys(before0023.rows))
+    if (table !== ledgerTable)
+      expect(after.rows[table], table).toEqual(before0023.rows[table]);
+  expect(
+    Object.keys(after.rows).filter((t) => !(t in before0023.rows)),
+  ).toEqual(newTables);
+  expect(after.rows["public.services"]).toHaveLength(4);
+  for (const table of newTables.filter((t) => t !== "public.services"))
+    expect(after.rows[table], table).toEqual([]);
+  const withoutLedgerSeq = (rows: typeof after.sequences) =>
+    rows.filter((s) => s.sequencename !== "__drizzle_migrations_id_seq");
+  expect(withoutLedgerSeq(after.sequences)).toEqual(
+    withoutLedgerSeq(before0023.sequences),
+  );
+  expect(after.money).toEqual(before0023.money);
+
+  // Schema: exactly the 0023 changes.
+  const upgraded = await catalog(db);
+  const fn = (row: Rows[number]) => row.signature as string;
+  const functions = rowDiff(catalog0022.functions, upgraded.functions, fn);
+  expect(functions.added).toEqual([...added0023].sort());
+  expect(functions.removed).toEqual([]);
+  expect(functions.changed).toEqual(guarded0023);
+  const oldFns = bySignature(catalog0022.functions);
+  const newFns = bySignature(upgraded.functions);
+  for (const key of guarded0023)
+    expect({ ...newFns.get(key), body: "" }, key).toEqual({
+      ...oldFns.get(key),
+      body: "",
+    });
+  const inNew = (relation: unknown) =>
+    tables0023.includes(String(relation).replace(/^public\./, ""));
+  const relations = rowDiff(catalog0022.relations, upgraded.relations, (r) =>
+    String(r.relname),
+  );
+  expect(relations).toEqual({ added: tables0023, removed: [], changed: [] });
+  const columns = rowDiff(
+    catalog0022.columns,
+    upgraded.columns,
+    (r) => `${r.relname}.${r.attname}`,
+  );
+  expect(columns.removed).toEqual([]);
+  expect(columns.changed).toEqual([]);
+  expect(columns.added.every((c) => inNew(c.split(".")[0]))).toBe(true);
+  const constraints = rowDiff(
+    catalog0022.constraints,
+    upgraded.constraints,
+    (r) => `${r.relation}.${r.conname}`,
+  );
+  expect(constraints.removed).toEqual([
+    "pricing_rules.pricing_rules_service_check",
+    "pricing_rules.pricing_rules_unit_matches_service_ck",
+  ]);
+  expect(constraints.changed).toEqual([]);
+  expect(constraints.added.filter((c) => !inNew(c.split(".")[0]))).toEqual([
+    "pricing_rules.pricing_rules_service_unit_fk",
+  ]);
+  const indexes = rowDiff(
+    catalog0022.indexes,
+    upgraded.indexes,
+    (r) => `${r.tablename}.${r.indexname}`,
+  );
+  expect(indexes.removed).toEqual(["jobs.jobs_active_per_org_idx"]);
+  expect(indexes.changed).toEqual([]);
+  expect(indexes.added.filter((i) => !inNew(i.split(".")[0]))).toEqual([
+    "jobs.jobs_active_org_idx",
+  ]);
+  const triggers = rowDiff(
+    catalog0022.triggers,
+    upgraded.triggers,
+    (r) => `${r.relation}.${r.tgname}`,
+  );
+  expect(triggers.removed).toEqual([]);
+  expect(triggers.changed).toEqual([]);
+  expect(triggers.added.filter((t) => !inNew(t.split(".")[0]))).toEqual([
+    "jobs.jobs_active_per_org_limit",
+  ]);
+  for (const part of ["schema", "policies", "types", "defaultAcl"] as const)
+    expect(upgraded[part], part).toEqual(catalog0022[part]);
+  // Between the migration and the grants the runtime keeps its access.
+  for (const key of [
+    "claim_mock_dispatch(uuid,uuid,integer)",
+    "expire_mock_admission(uuid,uuid)",
+  ])
+    expect(newFns.get(key)!.acl, key).toContain("film_runtime:EXECUTE");
+
+  // The full grants change only the ACLs of 0023 objects.
+  await timed("runtime grants 0023", () => grantLocalRuntime(db));
+  catalogUpgraded = await catalog(db);
+  const grantedFns = rowDiff(upgraded.functions, catalogUpgraded.functions, fn);
+  expect(grantedFns.added).toEqual([]);
+  expect(grantedFns.removed).toEqual([]);
+  expect(grantedFns.changed.every((k) => added0023.includes(k))).toBe(true);
+  expect(grantedFns.changed).toContain("begin_item_job(uuid,integer,bigint)");
+  expect(
+    rowDiff(upgraded.relations, catalogUpgraded.relations, (r) =>
+      String(r.relname),
+    ).changed,
+  ).toEqual(["services"]);
+  const grantedColumns = rowDiff(
+    upgraded.columns,
+    catalogUpgraded.columns,
+    (r) => `${r.relname}.${r.attname}`,
+  ).changed;
+  expect(grantedColumns.length).toBeGreaterThan(0);
+  expect(grantedColumns.every((c) => /^(voices|job_calls)\./.test(c))).toBe(
+    true,
+  );
+  for (const part of [
+    "schema",
+    "constraints",
+    "indexes",
+    "triggers",
+    "policies",
+    "types",
+    "defaultAcl",
+  ] as const)
+    expect(catalogUpgraded[part], part).toEqual(upgraded[part]);
+  expect((await snapshot(db)).rows).toEqual(after.rows);
+  expect(await checkWorkspaceInvariants(db)).toEqual(invariants0022);
+}, 90_000);
+
+it("finishes in-flight v1 and v2 jobs after 0023 under the service guards", async () => {
+  const db = ownerPool();
+  const id = (name: string) => flight[name]!.id;
+  const inFlight = Object.keys(flight);
+  // The per-item (schema 3) entry points refuse them without a write.
+  const untouched = await moneyTables(db);
+  for (const name of inFlight) {
+    const job = id(name);
+    expect(
+      (
+        await call<{ r: unknown }>(
+          "SELECT begin_item_job($1,300,1000000) AS r",
+          [job],
+        )
+      ).r,
+      name,
+    ).toBeNull();
+    for (const sql of [
+      "SELECT claim_item_dispatch($1,30) AS r",
+      "SELECT claim_item_reconciliation($1,300) AS r",
+    ])
+      expect((await call<{ r: unknown }>(sql, [job])).r, sql).toBeNull();
+    expect(
+      (await call<{ r: unknown }>("SELECT recover_item_job($1,15) AS r", [job]))
+        .r,
+    ).toBe("skipped");
+  }
+  expect(await moneyTables(db)).toEqual(untouched);
+
+  await timed("drive 0023 in-flight jobs", async () => {
+    // v1 ACCEPTED and dispatched: the full Worker path at its v2 price.
+    await generate(id("v1Accepted"));
+    // v1 PROCESSING: the fence issued before the migration still holds.
+    expect(
+      await recordOutcome(
+        id("v1Processing"),
+        tokens.v1Processing!,
+        "confirmed",
+        v1Snapshot,
+      ),
+    ).toBe("recorded");
+    expect(await settleOutput(id("v1Processing"))).toBe(true);
+    // v1 ACCEPTED, never dispatched, past its deadline: refunded.
+    await db.query(
+      "UPDATE jobs SET dispatch_deadline=now()-interval '1 second' WHERE id=$1",
+      [id("v1Undispatched")],
+    );
+    expect(
+      (
+        await call<{ r: boolean }>("SELECT expire_mock_admission($1,$2) AS r", [
+          flight.v1Undispatched!.org,
+          id("v1Undispatched"),
+        ])
+      ).r,
+    ).toBe(true);
+    // v2 ACCEPTED: woken and begun through lock_dialogue_job's guard.
+    expect(
+      (
+        await call<{ r: string | null }>(
+          "SELECT claim_dialogue_wake($1,30)::text AS r",
+          [id("v2Accepted")],
+        )
+      ).r,
+    ).not.toBeNull();
+    const claim = (
+      await call<{ claim: typeof dialogueClaims.x | null }>(
+        "SELECT begin_dialogue_call($1,180,1000000) AS claim",
+        [id("v2Accepted")],
+      )
+    ).claim;
+    expect(claim).not.toBeNull();
+    const record = (
+      job: string,
+      by: typeof dialogueClaims.x,
+      outcome: string,
+      input: number | null,
+      output: number | null,
+    ) =>
+      call<{ r: string }>(
+        "SELECT record_dialogue_call($1,$2,$3,$4,$5,$6,$7,15) AS r",
+        [job, by.attempt_id, by.token, by.ordinal, outcome, input, output],
+      );
+    await record(id("v2Accepted"), claim!, "non_billable", null, null);
+    // v2 PROCESSING: the call submitted before the migration is recorded.
+    await record(
+      id("v2Processing"),
+      dialogueClaims.v2Processing!,
+      "unusable",
+      5,
+      20,
+    );
+  });
+
+  const v2 = expectedCharge(v2Price);
+  expect(await jobRow(id("v1Accepted"))).toMatchObject({
+    status: "COMPLETED",
+    pricing_version: 2,
+    charged_credits: String(v2.charge),
+    hold: "SETTLED",
+    settles: 1,
+    releases: 0,
+  });
+  expect(await jobRow(id("v1Processing"))).toMatchObject({
+    status: "COMPLETED",
+    pricing_version: 2,
+    charged_credits: String(v2.charge),
+    hold: "SETTLED",
+    settles: 1,
+  });
+  expect(await jobRow(id("v1Undispatched"))).toMatchObject({
+    status: "FAILED",
+    internal_error_code: "DISPATCH_DEADLINE_EXCEEDED",
+    hold: "RELEASED",
+    releases: 1,
+  });
+  for (const name of ["v2Accepted", "v2Processing"])
+    expect(await jobRow(id(name)), name).toMatchObject({
+      status: "FAILED",
+      charged_credits: null,
+      hold: "RELEASED",
+      reserves: 1,
+      settles: 0,
+      releases: 1,
+      assets: 0,
+    });
+  const ledger = (
+    await db.query(
+      `SELECT job_id, count(*) FILTER (WHERE kind IN ('SETTLE','RELEASE'))::int AS terminal
+       FROM credit_ledger WHERE job_id = ANY($1) GROUP BY job_id`,
+      [inFlight.map(id)],
+    )
+  ).rows;
+  expect(ledger).toHaveLength(inFlight.length);
+  expect(ledger.every((row) => row.terminal === 1)).toBe(true);
+  for (const row of await money(db)) {
+    expect(row.available).toBe(row.ledger_available);
+    expect(row.reserved).toBe(row.ledger_reserved);
+    expect(row.reserved).toBe(row.open_holds);
+  }
+  for (const name of inFlight)
+    expect(
+      (await money(db)).find((row) => row.org_id === flight[name]!.org)
+        ?.reserved,
+      name,
+    ).toBe("0");
+  expect(await checkWorkspaceInvariants(db)).toMatchObject({
+    wallet_mismatches: 0,
+    budget_mismatches: 0,
+  });
+  // 0023's limit holds for new admissions: three active jobs per org.
+  const z = appFor("rehearsal-" + randomUUID());
+  const zOrg = (await z.get("/v1/me").expect(200)).body.org_id as string;
+  await admin
+    .post("/v1/admin/orgs/" + zOrg + "/credits/grants")
+    .set("Idempotency-Key", "rehearsal-fund")
+    .send({ credits: grantCredits.toString(), reason: "Migration rehearsal" })
+    .expect(200);
+  const submit = (key: string) =>
+    z
+      .post("/v1/orgs/" + zOrg + "/jobs")
+      .set("Idempotency-Key", key)
+      .send({
+        service: "tts",
+        model,
+        input: { text, voice_id: "mock-narrator" },
+        max_authorized_credits: "50",
+      });
+  for (const key of ["z-1", "z-2", "z-3"]) await submit(key).expect(202);
+  expect((await submit("z-4").expect(409)).body.error.code).toBe(
+    "ACTIVE_JOB_LIMIT",
+  );
+}, 60_000);
+
+it("installs 0000-0023 and the runtime grants cleanly on an empty database", async () => {
   const db = empty!;
-  await timed("migrate empty 0000-0022", () =>
+  await timed("migrate empty 0000-0023", () =>
     migrate(drizzle(db), { migrationsFolder }),
   );
   await timed("empty runtime grants", () => grantLocalRuntime(db));
-  expect(await appliedMigrations(db)).toEqual(await expectedMigrations(22));
+  expect(await appliedMigrations(db)).toEqual(await expectedMigrations(23));
   const fresh = await catalog(db);
   // A fresh install and the upgrade converge on the same schema and grants.
   expect(fresh).toEqual(catalogUpgraded);
@@ -1118,7 +1693,7 @@ it("installs 0000-0022 and the runtime grants cleanly on an empty database", asy
           table !== "drizzle.__drizzle_migrations" && data.length,
       )
       .map(([table]) => table),
-  ).toEqual([]);
+  ).toEqual(["public.services"]); // the registry rows of 0023
   expect(await checkWorkspaceInvariants(db)).toEqual({
     wallet_mismatches: 0,
     budget_mismatches: 0,
@@ -1128,7 +1703,7 @@ it("installs 0000-0022 and the runtime grants cleanly on an empty database", asy
   });
 }, 60_000);
 
-it("upgrades a 0015 Sydney-shaped database with a held v1 job to 0022", async () => {
+it("upgrades a 0015 Sydney-shaped database with a held v1 job to 0023", async () => {
   const name = `rehearsal_${suffix}_sydney`;
   await marker!.query(`CREATE DATABASE "${name}" TEMPLATE template0`);
   created.push(name);
@@ -1137,7 +1712,7 @@ it("upgrades a 0015 Sydney-shaped database with a held v1 job to 0022", async ()
   try {
     await migrateThrough(db, 15);
     expect(await appliedMigrations(db)).toEqual(await expectedMigrations(15));
-    await grantsAt(db, grantsAfter0015, 10);
+    await grantsAt(db, grantsAfter0015, 10 + grants0023);
     const customer = appFor("sydney-v1-customer", login);
     const operator = appFor("sydney-v1-admin", login);
     const { org_id: org } = (await customer.get("/v1/me").expect(200)).body;
@@ -1183,7 +1758,7 @@ it("upgrades a 0015 Sydney-shaped database with a held v1 job to 0022", async ()
     const wallets = await money(db);
     await migrate(drizzle(db), { migrationsFolder });
     await grantLocalRuntime(db);
-    expect(await appliedMigrations(db)).toEqual(await expectedMigrations(22));
+    expect(await appliedMigrations(db)).toEqual(await expectedMigrations(23));
     expect((await snapshotJob()).rows).toEqual(original);
     expect(await money(db)).toEqual(wallets);
     expect((await submitted().expect(202)).body.job_id).toBe(job);

@@ -6,13 +6,14 @@
 // answers NOT_SUPPORTED. The pages do not call those routes: lib/config.ts SUPPORTS fades the features instead.
 // The one exception is local mode's model catalog and voice list, fixed values from lib/gemini-tts.ts.
 
-import { devDialoguePreview, LOCAL } from "./config";
+import { hostedDialogue, LOCAL } from "./config";
 import {
   GEMINI_TTS_MODEL,
   dialogueRequest,
   dialogueTooLarge,
   localCatalog,
   localVoiceLibrary,
+  officialVoice,
   type DialogueRequest,
 } from "./gemini-tts";
 import type { operations } from "../src/api/generated/schema";
@@ -48,14 +49,32 @@ const fail = (
 const notSupported = (what: string) =>
   fail(501, "NOT_SUPPORTED", `${what} is not available yet.`);
 
+/** Messages for voice design requests, where the TTS wording ("script", "voice and style") does not fit. */
+const DESIGN_ERRORS: Record<string, string> = {
+  INVALID_REQUEST:
+    "The design was not accepted. Check the name, the description and the language.",
+  MODEL_INPUT_LIMIT: "Too many variants for this model. Choose fewer.",
+  BASE_VOICE_UNAVAILABLE:
+    "The base voice is not available. Choose another voice or remove it.",
+};
+
 /** The backend's error, renamed where the UI already has a code for the same situation. */
-function translateError(status: number, error: any = {}) {
+function translateError(
+  status: number,
+  error: any = {},
+  service: "tts" | "voice_design" = "tts",
+) {
   const {
     code = "UNKNOWN",
     message = `Request failed with status ${status}.`,
     request_id: requestId,
     ...rest
   } = error;
+  if (service === "voice_design" && DESIGN_ERRORS[code])
+    return Object.assign(
+      new Fail(status, "VALIDATION_FAILED", DESIGN_ERRORS[code]),
+      { requestId },
+    );
   switch (code) {
     case "ACTIVE_JOB_LIMIT":
       return new Fail(status, "ACTIVE_JOB_EXISTS", message);
@@ -75,6 +94,8 @@ function translateError(status: number, error: any = {}) {
         "VALIDATION_FAILED",
         "The script is too long for this model. Shorten it and try again.",
       );
+    case "VOICE_READ_ONLY": // a Studio (global) voice through the org routes; admins use /v1/admin/voices
+      return new Fail(status, code, "Studio voices are read-only.");
     case "VOICE_UNAVAILABLE":
       return new Fail(
         status,
@@ -115,7 +136,13 @@ async function call(
     method = "GET",
     body,
     idempotent = false,
-  }: { method?: string; body?: any; idempotent?: boolean } = {},
+    service,
+  }: {
+    method?: string;
+    body?: any;
+    idempotent?: boolean;
+    service?: "tts" | "voice_design";
+  } = {},
 ) {
   const headers: Record<string, string> = {};
   if (ctx.headers.Authorization)
@@ -130,7 +157,7 @@ async function call(
     signal: ctx.signal,
   });
   if (status >= 200 && status < 300) return { status, data };
-  throw translateError(status, data?.error);
+  throw translateError(status, data?.error, service);
 }
 const get = async <T = any>(ctx: Ctx, path: string): Promise<T> =>
   (await call(ctx, path)).data;
@@ -176,6 +203,7 @@ const jobView = (j: any, full = false) => ({
   asset_id: null,
   created_at: j.created_at,
   finished_at: null,
+  ...(j.variants != null ? { variants: j.variants } : {}), // voice_design jobs only
   ...(full ? { input: null } : {}),
 });
 
@@ -224,7 +252,7 @@ function ttsRequest(body: any): GenerationEstimateBody {
   if (body?.service !== "tts")
     fail(409, "MODEL_DISABLED", "This service is unavailable.");
   if (body.schema_version === 2) {
-    if (!(LOCAL || devDialoguePreview()) || body.model !== GEMINI_TTS_MODEL)
+    if (!(LOCAL || hostedDialogue()) || body.model !== GEMINI_TTS_MODEL)
       return notSupported("Dialogue generation");
     let request: DialogueRequest;
     try {
@@ -271,6 +299,94 @@ const playableUrl = (url: string) =>
     : url;
 
 // ---------------------------------------------------------------------------
+// Voice design (docs/plans/phase-6-voice-design.md, API contract)
+
+/** The voice design request the backend accepts (a strict object): only the contract's fields. Built-in base
+ *  voices get their official spelling ("kore" -> "Kore"); designed ones ("voice_...") are sent unchanged. */
+export function voiceDesignRequest(body: any) {
+  const out: Record<string, any> = {
+    service: "voice_design",
+    name: String(body?.name ?? ""),
+    description: String(body?.description ?? ""),
+    language_code: String(body?.language_code ?? ""),
+    variants: Number(body?.variants),
+  };
+  if (body?.gender) out.gender = String(body.gender);
+  if (body?.base_voice) out.base_voice = officialVoice(String(body.base_voice));
+  if (body?.project_id) out.project_id = String(body.project_id);
+  return out;
+}
+
+/** Local mode: the fixed TTS catalog plus the services the backend's own catalog adds (voice design). The backend
+ *  route may not exist yet; then the fixed catalog is all there is. */
+async function orgCatalog(ctx: Ctx, base: string) {
+  if (!LOCAL)
+    return hostedDialogue() ? localCatalog() : get(ctx, `${base}/catalog`);
+  const local = localCatalog();
+  let remote: any = null;
+  try {
+    remote = await get(ctx, `${base}/catalog`);
+  } catch {
+    remote = null;
+  }
+  const have = new Set(local.services.map((s) => s.service));
+  return {
+    services: [
+      ...local.services,
+      ...((remote?.services as any[]) || []).filter(
+        (s) => s && !have.has(s.service),
+      ),
+    ],
+  };
+}
+
+const VOICE_ACTIONS = ["pick", "trash", "restore", "keep"];
+const ADMIN_VOICE_ACTIONS = ["rename", "trash", "restore", "keep", "purge"];
+
+/** /v1/orgs/:orgId/voices... The contract's shapes are the UI's, so answers pass through; only sample links are
+ *  made playable in local mode. */
+async function voices(
+  ctx: Ctx,
+  base: string,
+  method: string,
+  id: string | undefined,
+  sub: string | undefined,
+  qs: URLSearchParams,
+  body: any,
+) {
+  if (!id && method === "GET") {
+    const data = await get(
+      ctx,
+      `${base}/voices${query({ scope: qs.get("scope"), status: qs.get("status"), job_id: qs.get("job_id") })}`,
+    );
+    return {
+      voices: data.voices || [],
+      org_voice_count: data.org_voice_count ?? null,
+      org_voice_cap: data.org_voice_cap ?? null,
+    };
+  }
+  if (id && !sub && method === "GET") return get(ctx, `${base}/voices/${id}`);
+  if (id && sub === "preview-url" && method === "GET") {
+    const data = await get(ctx, `${base}/voices/${id}/preview-url`);
+    return { url: playableUrl(data.url), expires_at: data.expires_at };
+  }
+  if (id && !sub && method === "PATCH") {
+    const { data } = await call(ctx, `${base}/voices/${id}`, {
+      method: "PATCH",
+      body: { name: String(body?.name ?? "") },
+    });
+    return data;
+  }
+  if (id && sub && VOICE_ACTIONS.includes(sub) && method === "POST") {
+    const { data } = await call(ctx, `${base}/voices/${id}/${sub}`, {
+      method: "POST",
+    });
+    return data;
+  }
+  return fail(404, "NOT_FOUND", "No such endpoint.");
+}
+
+// ---------------------------------------------------------------------------
 // Router
 
 async function route(
@@ -288,7 +404,11 @@ async function route(
       get<ReadResult<"listOrganizations">>(ctx, "/v1/orgs"),
     ]);
     return {
-      user: { id: me.id, email: me.email ?? null, is_admin: null },
+      user: {
+        id: me.id,
+        email: me.email ?? null,
+        is_admin: me.is_admin === true,
+      },
       organizations: orgs.items.map((o) => ({
         id: o.id,
         name: o.name,
@@ -299,19 +419,81 @@ async function route(
   }
   // Local mode: fixed answers for Gemini 3.8 Flash TTS (lib/gemini-tts.ts) until the backend has these routes.
   if (method === "GET" && url.pathname === "/v1/catalog")
-    return LOCAL || devDialoguePreview()
+    return LOCAL || hostedDialogue()
       ? localCatalog()
       : notSupported("The model catalog");
   if (method === "GET" && url.pathname === "/v1/catalog/voices")
-    return LOCAL || devDialoguePreview()
+    return LOCAL || hostedDialogue()
       ? localVoiceLibrary()
       : notSupported("The voice library");
+  if (parts[1] === "admin" && parts[2] === "voices") {
+    const [voiceId, action] = parts.slice(3);
+    if (!voiceId && method === "GET")
+      return get(ctx, `/v1/admin/voices${url.search}`);
+    if (
+      voiceId &&
+      action &&
+      ADMIN_VOICE_ACTIONS.includes(action) &&
+      method === "POST"
+    ) {
+      const { data } = await call(
+        ctx,
+        `/v1/admin/voices/${voiceId}/${action}`,
+        {
+          method: "POST",
+          ...(action === "rename"
+            ? { body: { name: String(body?.name ?? "") } }
+            : {}),
+        },
+      );
+      return data;
+    }
+  }
   if (parts[1] !== "orgs" || !parts[2])
     fail(404, "NOT_FOUND", "No such endpoint.");
 
   const org = parts[2];
   const base = `/v1/orgs/${org}`;
   const [res, id, sub] = parts.slice(3);
+
+  if (res === "catalog" && !id && method === "GET")
+    return orgCatalog(ctx, base);
+  if (res === "voices") return voices(ctx, base, method, id, sub, qs, body);
+
+  if (body?.service === "voice_design" && method === "POST" && !id) {
+    if (res === "estimates") {
+      const { data } = await call(ctx, `${base}/estimates`, {
+        method: "POST",
+        body: voiceDesignRequest(body),
+        service: "voice_design",
+      });
+      return {
+        estimated_credits: data.estimated_credits,
+        maximum_credits: data.max_credits,
+        estimated_output_ms: null,
+        per_item_credits: data.per_item_credits ?? null,
+        variants: data.variants ?? null,
+      };
+    }
+    if (res === "jobs") {
+      const { data } = await call(ctx, `${base}/jobs`, {
+        method: "POST",
+        body: {
+          ...voiceDesignRequest(body),
+          max_authorized_credits: String(body.max_authorized_credits),
+        },
+        idempotent: true,
+        service: "voice_design",
+      });
+      return {
+        __status: 202,
+        job_id: data.job_id,
+        status: data.status,
+        reserved_credits: data.reserved_credits,
+        service: data.service ?? "voice_design",
+      };
+    }
+  }
 
   if (res === "estimates" && method === "POST") {
     const { data } = await call(ctx, `${base}/estimates`, {

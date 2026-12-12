@@ -22,12 +22,15 @@ type ButtonState = "paused" | "playing" | "loading";
 export default function Player({
   assetId = null,
   src = null,
+  voiceSample = null,
   size = "md",
   autoplay = false,
   label = "audio",
 }: {
   assetId?: string | null;
   src?: string | null;
+  /** A designed voice's server id: its sample is fetched from a fresh signed URL. */
+  voiceSample?: string | null;
   size?: "md" | "lg" | "mini";
   autoplay?: boolean;
   label?: string;
@@ -65,7 +68,7 @@ export default function Player({
     async function ensure() {
       if (data) return data;
       if (!loading) {
-        loading = loadAudio({ assetId, src })
+        loading = loadAudio({ assetId, src, voiceSample })
           .then((d) => {
             data = d;
             if (!disposed) {
@@ -310,7 +313,7 @@ export default function Player({
       audio.load();
       setState("paused");
     };
-  }, [assetId, src, size]);
+  }, [assetId, src, voiceSample, size]);
 
   return (
     <div ref={rootRef} className={`player ${size}`}>

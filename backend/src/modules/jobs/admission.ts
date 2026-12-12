@@ -8,6 +8,10 @@ import {
 import type { DialogueRequest } from "./dialogue.js";
 import { checkedPrice, estimateCredits } from "../pricing/estimate.js";
 import {
+  resolveDialogueVoices,
+  resolveVoice,
+} from "../../services/voice-design/resolve-voice.js";
+import {
   normalizeRequest,
   type DialogueAdmissionRequest,
   type AdmissionRequest,
@@ -44,7 +48,11 @@ export async function requireActiveProject(
     throw new ApiError(409, "PROJECT_NOT_ACTIVE", "Project must be active");
 }
 
-async function priceRequest(db: PoolClient, request: EstimateRequest) {
+async function priceRequest(
+  db: PoolClient,
+  request: EstimateRequest,
+  org: string,
+) {
   const result = await db.query(
     `SELECT r.id,r.model,r.provider,p.version,p.credits_per_unit::text,p.output_ms_per_input_token,
             p.provider_cost_micro_usd_per_unit::text,p.estimation_policy
@@ -56,7 +64,21 @@ async function priceRequest(db: PoolClient, request: EstimateRequest) {
     [request.service, request.model],
   );
   const price = checkedPrice(result.rows[0]);
-  return { price, ...estimateCredits(request.input, price) };
+  const voice = await resolveVoice(
+    db,
+    org,
+    price.provider,
+    request.input.voice_id,
+    { model: price.model, voices: price.estimation_policy.voices },
+  );
+  return {
+    price,
+    ...estimateCredits(
+      request.input,
+      price,
+      voice.kind === "designed" ? voice : undefined,
+    ),
+  };
 }
 
 export async function estimateJob(
@@ -65,7 +87,7 @@ export async function estimateJob(
   request: EstimateRequest,
 ) {
   await requireActiveProject(db, org, request.project_id);
-  return (await priceRequest(db, request)).quote;
+  return (await priceRequest(db, request, org)).quote;
 }
 
 export async function admitJob(
@@ -90,6 +112,7 @@ export async function admitJob(
   const { price, quote, snapshot, generationParameters } = await priceRequest(
     db,
     request,
+    org,
   );
   await authorizeAdmission(
     db,
@@ -170,17 +193,25 @@ export async function replayJob(
   return undefined;
 }
 
+/**
+ * ACCEPTED or PROCESSING jobs an org may have at once, across all services.
+ * The jobs_active_per_org_limit trigger of migration 0023 enforces the same
+ * number in the database.
+ */
+export const MAX_ACTIVE_JOBS_PER_ORG = 3;
+
 // All job transitions affecting admission counts must also take the org lock.
-async function requireAdmissionRoom(
+export async function requireAdmissionRoom(
   db: PoolClient,
   org: string,
   settings: AdmissionSettings,
 ) {
+  // active: the org already has MAX_ACTIVE_JOBS_PER_ORG active jobs.
   const { active, reconciling } = (
     await db.query<{ active: boolean; reconciling: number }>(
-      `SELECT EXISTS (SELECT 1 FROM jobs WHERE org_id=$1 AND status IN ('ACCEPTED','PROCESSING')) AS active,
+      `SELECT (SELECT count(*) FROM (SELECT 1 FROM jobs WHERE org_id=$1 AND status IN ('ACCEPTED','PROCESSING') LIMIT $3) busy) >= $3 AS active,
             (SELECT count(*)::int FROM (SELECT 1 FROM jobs WHERE org_id=$1 AND status='RECONCILING' LIMIT $2) pending) AS reconciling`,
-      [org, settings.MAX_RECONCILING_JOBS_PER_ORG],
+      [org, settings.MAX_RECONCILING_JOBS_PER_ORG, MAX_ACTIVE_JOBS_PER_ORG],
     )
   ).rows[0];
   if (active)
@@ -197,7 +228,7 @@ async function requireAdmissionRoom(
     );
 }
 
-async function authorizeAdmission(
+export async function authorizeAdmission(
   db: PoolClient,
   providerName: "mock" | "gemini",
   quote: Quote,
@@ -234,7 +265,7 @@ function requireCreditAuthorization(quote: Quote, authorization: string) {
     );
 }
 
-async function reserveAdmission(
+export async function reserveAdmission(
   db: PoolClient,
   { org, user, key }: JobIdentity,
   {
@@ -418,6 +449,8 @@ export async function admitDialogueJob(
     submitted,
     policy,
     counts,
+    undefined,
+    await resolveDialogueVoices(db, identity.org, submitted, policy),
   );
   requireCreditAuthorization(quote, submitted.max_authorized_credits);
   return reserveAdmission(db, identity, {

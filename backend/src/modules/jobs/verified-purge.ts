@@ -15,6 +15,20 @@ const pageSize = 10;
 // v1 outputs plus v2 dialogue checkpoints (calls/000.wav-calls/099.wav).
 const outputName =
   /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/(original\.wav|manifest\.json|calls\/[0-9]{3}\.wav)$/;
+// v3 voice previews (variants/1/sample.wav..variants/100/sample.wav). A preview
+// still referenced by a voice row belongs to that org-owned voice, which
+// outlives the job's project: it is kept, and the voice purge deletes it.
+const previewName =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\/variants\/[1-9][0-9]{0,2}\/sample\.wav$/;
+
+/** Preview keys of the job's voices that have not been purged. */
+async function livePreviews(pool: Pool, job: { id: string; org_id: string }) {
+  const { rows } = await pool.query<{ preview_key: string }>(
+    "SELECT preview_key FROM voices WHERE job_id=$1 AND org_id=$2 AND preview_key IS NOT NULL",
+    [job.id, job.org_id],
+  );
+  return new Set(rows.map((row) => row.preview_key));
+}
 
 export async function cleanJobStorage(
   pool: Pool,
@@ -33,18 +47,26 @@ export async function cleanJobStorage(
   const prefix = `org/${job.org_id}/jobs/${job.id}/attempts/`;
   const objects = await store.list(prefix, pageSize);
   const cutoff = Date.now() - orphanGraceMs;
+  let kept: Set<string> | undefined;
   for (const object of objects) {
     if (Date.now() >= deadline) return false;
-    if (
-      !object.key.startsWith(prefix) ||
-      !outputName.test(object.key.slice(prefix.length))
-    )
+    const name = object.key.startsWith(prefix)
+      ? object.key.slice(prefix.length)
+      : undefined;
+    const preview = name !== undefined && previewName.test(name);
+    if (name === undefined || (!preview && !outputName.test(name)))
       throw new Error("Unexpected object on job prefix");
+    if (preview) {
+      kept ??= await livePreviews(pool, job);
+      if (kept.has(object.key)) continue;
+    }
     if (mode === "erase" || object.modified.getTime() <= cutoff)
       await store.remove(object.key);
   }
-  if (Date.now() >= deadline || (await store.list(prefix, 1)).length > 0)
-    return false;
+  if (Date.now() >= deadline) return false;
+  // Without voice previews this is the original one-object emptiness check.
+  const left = await store.list(prefix, kept ? pageSize : 1);
+  if (left.some((object) => !kept?.has(object.key))) return false;
   const { finished } = (
     await pool.query<{ finished: boolean }>(
       "SELECT finish_storage_cleanup($1,$2) AS finished",
