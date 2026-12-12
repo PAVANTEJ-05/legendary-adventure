@@ -18,8 +18,10 @@ NEXT_PUBLIC_COGNITO_USER_POOL_ID=ap-southeast-2_kHkWaOAO2
 NEXT_PUBLIC_COGNITO_CLIENT_ID=60o9d8dqjgrgbqofpt9cqthb2b
 NEXT_PUBLIC_COGNITO_DOMAIN=https://film-assets-prod-371861911846.auth.ap-southeast-2.amazoncognito.com
 NEXT_PUBLIC_PRODUCTION_WORKSPACE=true
-NEXT_PUBLIC_PRODUCTION_ORIGIN=https://legendary-adventure-vercel-xuoj.vercel.app
+NEXT_PUBLIC_PRODUCTION_ORIGIN=https://media-gen-store.vercel.app
 ```
+
+Cognito, API Gateway, and S3 now accept `https://media-gen-store.vercel.app` and the previous production hostname during the cutover. [AWS verification](SESSION_LOG.md#2026-12-12--production-frontend-hostname-cutover)
 
 Remove the dev preview variables from the Production Vercel environment. The new production pool supports email/password. Create the first production account, grant test credits through the operator workflow, and verify hosted sign-in, quote, automatic generation, settlement, WAV and MP3 before widening access. No production jobs or account migration ran during the deployment. [Release evidence](SESSION_LOG.md#2026-12-12--sydney-production-audio-deployment)
 

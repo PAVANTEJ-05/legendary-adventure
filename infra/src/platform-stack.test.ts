@@ -718,3 +718,45 @@ test("production audio at 512 MB uses separate resources and defaults paid dialo
     /film-assets\/dev|film-assets-dev/,
   );
 });
+
+test("a frontend hostname cutover registers both origins for Cognito, API, and audio", () => {
+  const origin = "https://media.example.com";
+  const previous = "https://old.example.com";
+  const env = {
+    FILM_ASSETS_STAGE: "prod",
+    FILM_ASSETS_ACCOUNT: "111111111111",
+    FILM_ASSETS_FRONTEND_ORIGIN: origin,
+    FILM_ASSETS_CALLBACK_URL: `${origin}/auth/callback`,
+    FILM_ASSETS_LOGOUT_URL: origin,
+  };
+  const cutover = Template.fromStack(
+    createApp(
+      readConfig({ ...env, FILM_ASSETS_PREVIOUS_FRONTEND_ORIGIN: previous }),
+    ).stack,
+  );
+  cutover.hasResourceProperties("AWS::Cognito::UserPoolClient", {
+    CallbackURLs: [`${origin}/auth/callback`, `${previous}/auth/callback`],
+    LogoutURLs: [origin, previous],
+  });
+  cutover.hasResourceProperties("AWS::ApiGatewayV2::Api", {
+    CorsConfiguration: { AllowOrigins: [origin, previous] },
+  });
+  cutover.hasResourceProperties("AWS::S3::Bucket", {
+    CorsConfiguration: {
+      CorsRules: [
+        Match.objectLike({
+          AllowedOrigins: [origin, previous],
+          AllowedMethods: ["GET", "HEAD"],
+        }),
+      ],
+    },
+  });
+  assert.throws(() =>
+    readConfig({ ...env, FILM_ASSETS_PREVIOUS_FRONTEND_ORIGIN: "https://*" }),
+  );
+  assert.deepEqual(
+    readConfig({ ...env, FILM_ASSETS_PREVIOUS_FRONTEND_ORIGIN: origin })
+      .frontendOrigins,
+    [origin],
+  );
+});

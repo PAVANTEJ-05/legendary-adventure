@@ -131,7 +131,8 @@ The `film-assets-prod` profile uses the console-based AWS CLI login. If its sess
 ```bash
 set -euo pipefail
 export AWS_PROFILE=film-assets-prod FILM_ASSETS_ACCOUNT=371861911846
-export FILM_ASSETS_FRONTEND_ORIGIN=https://legendary-adventure-vercel-xuoj.vercel.app
+export FILM_ASSETS_FRONTEND_ORIGIN=https://media-gen-store.vercel.app
+export FILM_ASSETS_PREVIOUS_FRONTEND_ORIGIN=https://legendary-adventure-vercel-xuoj.vercel.app
 read -rp 'Approved production alarm recipient: ' FILM_ASSETS_ALERT_EMAIL
 export AWS_PROFILE FILM_ASSETS_ACCOUNT FILM_ASSETS_FRONTEND_ORIGIN FILM_ASSETS_ALERT_EMAIL
 export AWS_REGION=ap-southeast-2 AWS_DEFAULT_REGION=ap-southeast-2 FILM_ASSETS_STAGE=prod
@@ -145,6 +146,8 @@ unset FILM_ASSETS_GITHUB_REPO FILM_ASSETS_WORKER_RESERVED_CONCURRENCY
 test "$(aws sts get-caller-identity --query Account --output text)" = "$FILM_ASSETS_ACCOUNT"
 [[ "$(aws sts get-caller-identity --query Arn --output text)" == arn:aws:sts::371861911846:assumed-role/AccountFullAccessRole/* ]]
 ```
+
+For the hostname cutover, `FILM_ASSETS_PREVIOUS_FRONTEND_ORIGIN` retains the old production origin in the Cognito callback and sign-out lists and API Gateway and S3 CORS. Set Vercel Production `NEXT_PUBLIC_PRODUCTION_ORIGIN` to the primary origin and rebuild. After hosted sign-in, sign-out, audio playback and `/admins` pass on the new URL, unset the previous-origin variable for the cleanup deployment.
 
 ### Prepare production Neon
 

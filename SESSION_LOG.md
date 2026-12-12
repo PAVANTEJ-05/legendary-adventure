@@ -760,3 +760,9 @@ Health returned 200. The unauthenticated profile and both new admin reads return
 The operator confirmed the Vercel dashboard release and reported no visible credit granting functionality. The existing form appeared under the directory after selecting **Manage**. Each workspace row now has a **Grant credits** action and a separate **Manage access** action. The grant dialog identifies the recipient and shows the current balance, then collects credits and an audit reason. Confirmation, receipt, idempotency and balance refresh still use the existing admin API.
 
 All ten frontend test files, targeted lint and a production Next.js build passed. A Chromium smoke clicked the direct action on desktop and mobile, cancelled once, granted 500 mock credits, verified the receipt and refreshed balance, and checked that non-admins do not see the action. This is a frontend update for the next Vercel release.
+
+### 2026-12-12 — Production frontend hostname cutover
+
+The operator authorized AWS configuration for `https://media-gen-store.vercel.app` and retained ownership of the Vercel cutover. CDK accepts the previous frontend origin during transition. All 17 CDK assertions and strict offline synthesis passed. The live template comparison changed only Cognito callback and logout lists and HTTP API and S3 CORS. Change set `film-assets-prod-media-gen-store` evaluated the S3 ARN dependencies without replacements. `FilmAssets-prod` reached `UPDATE_COMPLETE` at 10:43:06 UTC.
+
+Verified both origins in live Cognito, API Gateway and S3. Both Cognito authorization and sign-out redirect probes passed without authenticating. Both request origins returned API preflight 204 and S3 preflight 200. API health stayed 200, and dev stack outputs, timestamp and production rollout flags matched baseline. The operator's Vercel Production environment rebuild and signed-in browser smoke remain pending. [Production frontend inputs](PRODUCTION_HANDOFF.md#live-production-release)

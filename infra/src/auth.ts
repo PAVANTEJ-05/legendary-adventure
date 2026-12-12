@@ -62,8 +62,8 @@ export function configureAuth(stack: Stack, config: Config, name: string) {
         cognito.OAuthScope.PROFILE,
         cognito.OAuthScope.resourceServer(resource, scope),
       ],
-      callbackUrls: [config.callbackUrl],
-      logoutUrls: [config.logoutUrl],
+      callbackUrls: config.callbackUrls,
+      logoutUrls: config.logoutUrls,
     },
   });
   if (google) client.node.addDependency(google);

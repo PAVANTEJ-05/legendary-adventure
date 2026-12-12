@@ -55,7 +55,7 @@ export class PlatformStack extends Stack {
       ],
       cors: [
         {
-          allowedOrigins: [config.frontendOrigin],
+          allowedOrigins: config.frontendOrigins,
           allowedMethods: [s3.HttpMethods.GET, s3.HttpMethods.HEAD],
           allowedHeaders: ["Range"],
           exposedHeaders: [
@@ -372,7 +372,7 @@ export class PlatformStack extends Stack {
     const http = new gateway.HttpApi(this, "HttpApi", {
       apiName: name,
       corsPreflight: {
-        allowOrigins: [config.frontendOrigin],
+        allowOrigins: config.frontendOrigins,
         allowMethods: [
           gateway.CorsHttpMethod.GET,
           gateway.CorsHttpMethod.POST,

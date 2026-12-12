@@ -24,6 +24,14 @@ const configSchema = z
     frontendOrigin: exactUrl
       .refine((value) => URL.parse(value)?.origin === value)
       .optional(),
+    previousFrontendOrigin: exactUrl
+      .refine(
+        (value) =>
+          value.startsWith("https://") &&
+          !value.includes("*") &&
+          URL.parse(value)?.origin === value,
+      )
+      .optional(),
     callbackUrl: exactUrl.optional(),
     logoutUrl: exactUrl.optional(),
     domainPrefix: z
@@ -152,6 +160,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     stage: env.FILM_ASSETS_STAGE,
     account: env.FILM_ASSETS_ACCOUNT,
     frontendOrigin: env.FILM_ASSETS_FRONTEND_ORIGIN,
+    previousFrontendOrigin: env.FILM_ASSETS_PREVIOUS_FRONTEND_ORIGIN,
     callbackUrl: env.FILM_ASSETS_CALLBACK_URL,
     logoutUrl: env.FILM_ASSETS_LOGOUT_URL,
     domainPrefix: env.FILM_ASSETS_COGNITO_PREFIX,
@@ -167,11 +176,22 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     workerReservedConcurrency: env.FILM_ASSETS_WORKER_RESERVED_CONCURRENCY,
   });
   const frontendOrigin = config.frontendOrigin ?? "http://localhost:3000";
+  const callbackUrl = config.callbackUrl ?? `${frontendOrigin}/auth/callback`;
+  const logoutUrl = config.logoutUrl ?? frontendOrigin;
+  const previous =
+    config.previousFrontendOrigin !== frontendOrigin
+      ? config.previousFrontendOrigin
+      : undefined;
   return {
     ...config,
     frontendOrigin,
-    callbackUrl: config.callbackUrl ?? `${frontendOrigin}/auth/callback`,
-    logoutUrl: config.logoutUrl ?? frontendOrigin,
+    callbackUrl,
+    logoutUrl,
+    frontendOrigins: previous ? [frontendOrigin, previous] : [frontendOrigin],
+    callbackUrls: previous
+      ? [callbackUrl, `${previous}/auth/callback`]
+      : [callbackUrl],
+    logoutUrls: previous ? [logoutUrl, previous] : [logoutUrl],
   };
 }
 
