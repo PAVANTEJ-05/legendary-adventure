@@ -317,11 +317,11 @@ export function voiceDesignRequest(body: any) {
   return out;
 }
 
-/** Local mode: the fixed TTS catalog plus the services the backend's own catalog adds (voice design). The backend
- *  route may not exist yet; then the fixed catalog is all there is. */
+/** Local mode and the hosted workspace (dev preview, production): the fixed TTS catalog plus the services the
+ *  backend's own catalog adds (voice design). The backend route may not exist yet; then the fixed catalog is all
+ *  there is. */
 async function orgCatalog(ctx: Ctx, base: string) {
-  if (!LOCAL)
-    return hostedDialogue() ? localCatalog() : get(ctx, `${base}/catalog`);
+  if (!LOCAL && !hostedDialogue()) return get(ctx, `${base}/catalog`);
   const local = localCatalog();
   let remote: any = null;
   try {

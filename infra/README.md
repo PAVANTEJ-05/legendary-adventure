@@ -137,6 +137,7 @@ export AWS_PROFILE FILM_ASSETS_ACCOUNT FILM_ASSETS_FRONTEND_ORIGIN FILM_ASSETS_A
 export AWS_REGION=ap-southeast-2 AWS_DEFAULT_REGION=ap-southeast-2 FILM_ASSETS_STAGE=prod
 export FILM_ASSETS_PHASE4_DEV_PREVIEW=false FILM_ASSETS_MAINTENANCE_SMOKE=false
 export FILM_ASSETS_WORKER_MEMORY_MB=512 FILM_ASSETS_PRODUCTION_AUDIO=true
+export FILM_ASSETS_VOICE_DESIGN_WORKER_ENABLED=true
 export FILM_ASSETS_CALLBACK_URL="${FILM_ASSETS_FRONTEND_ORIGIN}/auth/callback"
 export FILM_ASSETS_LOGOUT_URL="$FILM_ASSETS_FRONTEND_ORIGIN"
 unset FILM_ASSETS_COGNITO_PREFIX FILM_ASSETS_GOOGLE_CLIENT_ID FILM_ASSETS_GOOGLE_SECRET_VERSION
@@ -237,7 +238,7 @@ JS
 )
 ```
 
-For this release expect 23 hashes. Test the pooled `film_runtime` login separately with `SELECT current_user, current_database()` and a query against a granted table. Confirm the role lacks Neon admin membership and write access to identity columns. Use the pooled URL in the production Lambda secret.
+For this release expect 24 hashes (`0000` through `0023`, Voice Design). Test the pooled `film_runtime` login separately with `SELECT current_user, current_database()` and a query against a granted table. Confirm the role lacks Neon admin membership and write access to identity columns. Use the pooled URL in the production Lambda secret.
 
 ### Bootstrap, review and deploy
 
@@ -298,3 +299,29 @@ aws cloudformation describe-stacks --stack-name FilmAssets-dev \
 3. Set Vercel's production public variables using `ApiUrl`, `CognitoPoolId`, `CognitoClientId` and `CognitoDomain` from **FilmAssets-prod**, with region `ap-southeast-2` and auth mode `cognito`. Use the existing Git integration and the [frontend browser checklist](../docs/frontend-auth-handoff.md#browser-smoke-after-your-github-push), substituting production values. Verify health, exact CORS, scoped reads from an authorized test account, sign-out, and SNS delivery. The deployment provisions billable AWS resources under the production account.
 4. If the release fails acceptance, pause cutover. On updates, redeploy the last accepted production assembly and restore the previous Vercel alias target through the operator. Preserve the Neon database, private bucket, Cognito pool and bootstrap. For a first deployment, preserve the stack and review failed CloudFormation events before retrying.
 5. Verify the production provider quota, current rate card and monthly budget. Use the production dialogue SSM control to pause new paid work without disabling maintenance, DLQ or output recovery. Capture a hosted paid smoke and billing evidence with an authorized funded account.
+
+### Turn on Voice Design
+
+Voice Design creates org-owned voices with Gemini at 1200 credits per created sample, 1 to 3 variants per design. It ships with the stack but stays off until each step below is done. [Plan](../docs/plans/phase-6-voice-design.md)
+
+1. **Database.** Before deploying, apply migration `0023` and the updated `backend/scripts/runtime-grants.sql` as the migration owner, as in step 1. Expect 24 journal rows.
+2. **Deploy.** Deploy with `FILM_ASSETS_VOICE_DESIGN_WORKER_ENABLED=true`, which is set in the production target above. Then verify that the Worker has `VOICE_DESIGN_WORKER_ENABLED=true`, that `/film-assets/prod/config/voice-design-enabled` reads `false`, and that `/film-assets/prod/secrets/gemini-api-key` is present (the Worker uses the generation key).
+3. **Price.** In the verified direct owner session, run:
+
+   ```bash
+   psql "$DIRECT_OWNER_URL" -X -v ON_ERROR_STOP=1 -f backend/scripts/voice-design-pricing.sql
+   ```
+
+   The readback must show one enabled `gemini` / `gemini-3.8-flash-tts` row with 1200 credits and `max_items` 3. The script is safe to run again.
+4. **Studio voices.** Import the existing Google voices as GLOBAL voices. In `backend`, with `GEMINI_API_KEY`, the production `DATABASE_URL` and the stack's private bucket as `S3_BUCKET_NAME` set in a private terminal, run `node --import tsx scripts/import-global-voices.ts --admin <production platform admin user id> --dry-run`, then run it again without `--dry-run`. The script is idempotent. [Import](../docs/plans/phase-6-voice-design.md)
+5. **Frontend.** Redeploy Vercel production from the same revision. The hosted catalog then adds the backend's `voice_design` service.
+6. **Open.** Turn on new designs and read the flag back:
+
+   ```bash
+   aws ssm put-parameter --name /film-assets/prod/config/voice-design-enabled --type String --value true --overwrite
+   aws ssm get-parameter --name /film-assets/prod/config/voice-design-enabled --query Parameter.Value --output text
+   ```
+
+7. **Smoke.** With an authorized funded test account, design one voice with one variant. Expect 1200 credits charged once, a preview that plays, Keep that leaves an ACTIVE voice, and that voice usable in Speak. Check that the Worker logs and the voice design alarms are quiet.
+
+To pause, set `/film-assets/prod/config/voice-design-enabled` to `false`. Admission then refuses new designs with `SERVICE_DISABLED`, while existing voices, keep-alive, purge and recovery continue. Check the flag after every stack deploy. Dev and prod share one Gemini project, so their designed voices count against the same Google voice limit; `voice_provider_slots` (200) is per database.
