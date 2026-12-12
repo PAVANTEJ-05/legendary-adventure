@@ -379,8 +379,9 @@ export function geminiVoiceProvider(opts: {
     let token: string | undefined;
     for (let page = 0; page < maxPages; page++) {
       const url = new URL(`${apiBase}/voices`);
-      url.searchParams.set("pageSize", String(listPageSize));
-      if (token) url.searchParams.set("pageToken", token);
+      url.searchParams.set("type", "prompted");
+      url.searchParams.set("page_size", String(listPageSize));
+      if (token) url.searchParams.set("page_token", token);
       const exchanged = await call(
         "GET",
         url.href,

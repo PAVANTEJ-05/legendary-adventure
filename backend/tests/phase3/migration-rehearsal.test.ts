@@ -1365,9 +1365,8 @@ it("upgrades the seeded 0022 database to 0023 without changing existing rows, ba
   expect(catalog0022).toEqual(catalogAt0022); // new jobs only, no schema change
   const before0023 = await snapshot(db);
 
-  // The production path: the stock migrator on the real folder applies only
-  // what is pending (0023), then scripts/runtime-grants.sql.
-  await timed("migrate 0023", () => migrate(drizzle(db), { migrationsFolder }));
+  // Stop at 0023 to verify its exact changes before applying the follow-up.
+  await timed("migrate 0023", () => migrateThrough(db, 23));
   expect(await appliedMigrations(db)).toEqual(await expectedMigrations(23));
   const after = await snapshot(db);
   const ledgerTable = "drizzle.__drizzle_migrations";
@@ -1675,13 +1674,40 @@ it("finishes in-flight v1 and v2 jobs after 0023 under the service guards", asyn
   );
 }, 60_000);
 
-it("installs 0000-0023 and the runtime grants cleanly on an empty database", async () => {
+it("applies 0024 to the populated 0023 database without rewriting evidence or grants", async () => {
+  const db = ownerPool();
+  const evidence = await snapshot(db);
+  const previous = await catalog(db);
+  await timed("migrate 0024", () => migrateThrough(db, 24));
+  expect(await appliedMigrations(db)).toEqual(await expectedMigrations(24));
+  const upgraded = await snapshot(db);
+  expect(
+    Object.entries(upgraded.rows).filter(
+      ([table]) => table !== "drizzle.__drizzle_migrations",
+    ),
+  ).toEqual(
+    Object.entries(evidence.rows).filter(
+      ([table]) => table !== "drizzle.__drizzle_migrations",
+    ),
+  );
+  expect(upgraded.money).toEqual(evidence.money);
+  catalogUpgraded = await catalog(db);
+  expect(catalogUpgraded.functions.map(({ acl }) => acl)).toEqual(
+    previous.functions.map(({ acl }) => acl),
+  );
+  expect(await checkWorkspaceInvariants(runtimePool())).toMatchObject({
+    wallet_mismatches: 0,
+    budget_mismatches: 0,
+  });
+}, 60_000);
+
+it("installs 0000-0024 and the runtime grants cleanly on an empty database", async () => {
   const db = empty!;
-  await timed("migrate empty 0000-0023", () =>
+  await timed("migrate empty 0000-0024", () =>
     migrate(drizzle(db), { migrationsFolder }),
   );
   await timed("empty runtime grants", () => grantLocalRuntime(db));
-  expect(await appliedMigrations(db)).toEqual(await expectedMigrations(23));
+  expect(await appliedMigrations(db)).toEqual(await expectedMigrations(24));
   const fresh = await catalog(db);
   // A fresh install and the upgrade converge on the same schema and grants.
   expect(fresh).toEqual(catalogUpgraded);
@@ -1703,7 +1729,7 @@ it("installs 0000-0023 and the runtime grants cleanly on an empty database", asy
   });
 }, 60_000);
 
-it("upgrades a 0015 Sydney-shaped database with a held v1 job to 0023", async () => {
+it("upgrades a 0015 Sydney-shaped database with a held v1 job to 0024", async () => {
   const name = `rehearsal_${suffix}_sydney`;
   await marker!.query(`CREATE DATABASE "${name}" TEMPLATE template0`);
   created.push(name);
@@ -1758,7 +1784,7 @@ it("upgrades a 0015 Sydney-shaped database with a held v1 job to 0023", async ()
     const wallets = await money(db);
     await migrate(drizzle(db), { migrationsFolder });
     await grantLocalRuntime(db);
-    expect(await appliedMigrations(db)).toEqual(await expectedMigrations(23));
+    expect(await appliedMigrations(db)).toEqual(await expectedMigrations(24));
     expect((await snapshotJob()).rows).toEqual(original);
     expect(await money(db)).toEqual(wallets);
     expect((await submitted().expect(202)).body.job_id).toBe(job);

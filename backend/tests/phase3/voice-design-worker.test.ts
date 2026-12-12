@@ -1,7 +1,7 @@
 // Voice design Worker (slice 4), end to end against a fresh database: the
 // executor with the in-memory mock provider and an in-memory store, the item
 // dispatch, recovery, dead letters and voice maintenance. A throwaway
-// database is migrated 0000..0023 with the runtime grants, as in
+// database is migrated with the full chain and runtime grants, as in
 // voice-design-db.test.ts. The runtime role (film_runtime) runs the Worker;
 // the owner role only builds fixtures and moves clocks.
 import { randomBytes, randomUUID } from "node:crypto";
@@ -219,8 +219,10 @@ async function voices(job: string) {
 }
 
 async function expectBalanced() {
-  const invariants = await checkWorkspaceInvariants(owner);
-  expect(invariants.wallet_mismatches).toBe(0);
+  expect(await checkWorkspaceInvariants(runtime)).toMatchObject({
+    wallet_mismatches: 0,
+    budget_mismatches: 0,
+  });
   const { rows } = await owner.query(`
     SELECT count(*)::int AS budget_mismatches FROM platform_budgets b WHERE
       b.reserved_micro_usd <> (SELECT coalesce(sum(exposure_micro_usd),0) FROM job_attempts WHERE budget_month=b.month)
@@ -315,13 +317,53 @@ it("recovers timed-out creates by display name and charges each voice once", asy
     description: "A warm narrator voice. [mock:unknown]",
   });
   const provider = scriptedProvider({}, mockVoiceProvider());
+  const budget = async () =>
+    (
+      await owner.query<{ reserved: string; committed: string }>(
+        `SELECT reserved_micro_usd::text AS reserved, committed_micro_usd::text AS committed
+         FROM platform_budgets WHERE month=date_trunc('month', now() AT TIME ZONE 'UTC')::date`,
+      )
+    ).rows[0];
+  const before = await budget();
   await expect(execute(job, provider)).resolves.toEqual({
     status: "completed",
   });
+  await execute(job, provider);
   expect(provider.design).toHaveBeenCalledTimes(2);
   expect(provider.findByDisplayName).toHaveBeenCalledTimes(2);
   expect(await jobRow(job)).toMatchObject({ charged_credits: "2400" });
+  expect(await wallet(a)).toEqual({ available: "97600", reserved: "0" });
   expect((await voices(job)).every((row) => row.preview_key)).toBe(true);
+  expect(
+    (
+      await owner.query(
+        `SELECT state, actual_micro_usd, usage FROM job_calls WHERE job_id=$1 ORDER BY ordinal`,
+        [job],
+      )
+    ).rows,
+  ).toEqual(
+    Array(2).fill({ state: "SUCCEEDED", actual_micro_usd: null, usage: null }),
+  );
+  expect(
+    (
+      await owner.query(
+        `SELECT phase, cost_status, exposure_micro_usd::text, actual_cost_micro_usd
+         FROM job_attempts WHERE job_id=$1`,
+        [job],
+      )
+    ).rows,
+  ).toEqual([
+    {
+      phase: "SUCCEEDED",
+      cost_status: "UNKNOWN",
+      exposure_micro_usd: "100000",
+      actual_cost_micro_usd: null,
+    },
+  ]);
+  expect(await budget()).toEqual({
+    reserved: (BigInt(before.reserved) + 100_000n).toString(),
+    committed: before.committed,
+  });
   await expectBalanced();
 });
 
@@ -345,13 +387,16 @@ it("refunds a lost call after reconciliation cannot find it", async () => {
     [job],
   );
   const send = vi.fn(async () => undefined);
+  const waiting = await admit(await account(), 1);
   const repaired = await repairItemJobs(runtime, send, {
     batch: 5,
     cooldown: 60,
     reconciliationMinutes: 15,
+    recoveryOnly: true,
   });
   expect(repaired).toMatchObject({ reconciling: 1, sent: 1, failed: 0 });
-  expect(send).toHaveBeenCalledWith(job);
+  expect(send).toHaveBeenCalledExactlyOnceWith(job);
+  expect(await jobRow(waiting)).toMatchObject({ status: "ACCEPTED" });
 
   await expect(execute(job, provider)).resolves.toEqual({
     status: "refunded",
@@ -363,6 +408,16 @@ it("refunds a lost call after reconciliation cannot find it", async () => {
   ]);
   expect(await jobRow(job)).toMatchObject({ status: "FAILED" });
   expect(await wallet(a)).toEqual({ available: "100000", reserved: "0" });
+  send.mockClear();
+  await expect(
+    repairItemJobs(runtime, send, {
+      batch: 5,
+      cooldown: 60,
+      reconciliationMinutes: 15,
+    }),
+  ).resolves.toMatchObject({ sent: 1, failed: 0 });
+  expect(send).toHaveBeenCalledExactlyOnceWith(waiting);
+  await resolveVoiceDesignDeadLetter(runtime, waiting);
   await expectBalanced();
 });
 

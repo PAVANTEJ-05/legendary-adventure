@@ -1107,7 +1107,9 @@ export const jobCalls = pgTable(
       ((state = 'PLANNED') <= (submitted_at IS NULL))
       AND ((state IN ('SUBMITTED','SUCCEEDED','UNKNOWN')) <= (submitted_at IS NOT NULL))
       AND ((state IN ('SUCCEEDED','FAILED')) = (finished_at IS NOT NULL))
-      AND ((state IN ('SUCCEEDED','FAILED')) = (actual_micro_usd IS NOT NULL))
+      AND ((actual_micro_usd IS NOT NULL) <= (state IN ('SUCCEEDED','FAILED')))
+      AND ((state = 'FAILED') <= (actual_micro_usd IS NOT NULL))
+      AND ((state = 'SUCCEEDED' AND usage IS NOT NULL) <= (actual_micro_usd IS NOT NULL))
       AND ((state = 'SUCCEEDED') = (provider_ref IS NOT NULL))
       AND ((state = 'FAILED') = (error_code IS NOT NULL))`,
     ),

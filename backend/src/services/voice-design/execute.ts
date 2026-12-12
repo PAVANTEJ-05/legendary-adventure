@@ -164,11 +164,7 @@ async function recordCall(
     errorCode?: string;
   } = {},
 ) {
-  const succeeded = result === "succeeded";
-  // A recovered voice has no reported usage; the call is recorded at zero tokens.
-  const usage = succeeded
-    ? (options.usage ?? { inputTokens: 0, outputTokens: 0, thoughtTokens: 0 })
-    : options.usage;
+  const usage = options.usage;
   const { status } = (
     await ctx.pool.query<{ status: string }>(
       "SELECT record_item_call($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS status",

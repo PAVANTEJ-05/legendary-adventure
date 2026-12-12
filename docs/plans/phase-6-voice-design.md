@@ -93,6 +93,18 @@ Branch `feat/voice-design`, from `main` at `17472db`. This doc records the opera
 
 Each new function gets its tests in the same slice.
 
+### Production accounting follow-up
+
+Migration `0024` lets a successful Gemini call retain its original provider budget hold when usage is absent. The Worker records the voice and settles customer credits once. The attempt records unknown provider cost and retains any metered cost from sibling calls. The scheduled diagnostic includes committed per-item costs while the attempt is open or has unresolved cost.
+
+Local tests passed for a recovered create and duplicate delivery, mixed metered and unresolved calls, the upgrade from `0023`, and a fresh installation. The migration preserves the `0023` hash, prior usage records, and runtime grants. Retained holds are pending evidence for cost review, including across month boundaries. Production activation follows the [operator runbook](../../infra/README.md#turn-on-voice-design).
+
+### Production activation fixes
+
+Use Gemini's prompted-voice filter and REST pagination for both recovery and the inventory scan. The scheduler should use the deployed Voice Design Worker to resume reconciliation and process existing voice expiry requests, with its new-design flag governing redispatch of accepted designs. Verify the production handler with the legacy flag off, the approved pause behavior, and the dispatch selection against local PostgreSQL. Prepare a code-only production update after the focused checks.
+
+The fixes passed the focused handler, Gemini adapter, and PostgreSQL regressions. The strictly synthesized production update changes the Worker code asset. Deployment verification will include a completed production orphan inventory scan. [Session evidence](../../SESSION_LOG.md#2026-12-12--voice-design-production-activation-fixes)
+
 ## API contract (shared by the backend and frontend slices)
 
 All routes sit under `/v1`, use the existing Cognito JWT and the `/orgs/:orgId` membership middleware, and return the existing error envelope. Ids are uuids unless noted. `voice_id` is the provider id (`voice_…`). It is what TTS and dialogue requests send as `voice_id`, and `find_usable_voice` authorizes it for the org: the org's own ACTIVE voices plus GLOBAL ACTIVE voices.

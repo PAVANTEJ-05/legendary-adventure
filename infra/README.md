@@ -238,7 +238,7 @@ JS
 )
 ```
 
-For this release expect 24 hashes (`0000` through `0023`, Voice Design). Test the pooled `film_runtime` login separately with `SELECT current_user, current_database()` and a query against a granted table. Confirm the role lacks Neon admin membership and write access to identity columns. Use the pooled URL in the production Lambda secret.
+For this release expect 25 hashes (`0000` through `0024`). Test the pooled `film_runtime` login separately with `SELECT current_user, current_database()` and a query against a granted table. Confirm the role lacks Neon admin membership and write access to identity columns. Use the pooled URL in the production Lambda secret.
 
 ### Bootstrap, review and deploy
 
@@ -304,7 +304,31 @@ aws cloudformation describe-stacks --stack-name FilmAssets-dev \
 
 Voice Design creates org-owned voices with Gemini at 1200 credits per created sample, 1 to 3 variants per design. It ships with the stack but stays off until each step below is done. [Plan](../docs/plans/phase-6-voice-design.md)
 
-1. **Database.** Before deploying, apply migration `0023` and the updated `backend/scripts/runtime-grants.sql` as the migration owner, as in step 1. Expect 24 journal rows.
+#### Update the existing Sydney production stack
+
+Use the existing `FilmAssetsProdToolkit` and its `filmprod` qualifier in account `371861911846`, region `ap-southeast-2`. Run the production profile and role checks above. From `infra/`, point CDK at the locally reviewed assembly with the API at 256 MB, Worker at 512 MB, and Voice Design Worker routing enabled.
+
+```bash
+prod_assembly=/tmp/la-prod-voice-activation-fixes
+prod_change_set=film-assets-prod-voice-activation-fixes
+
+node node_modules/aws-cdk/bin/cdk --app "$prod_assembly" \
+  diff FilmAssets-prod --profile film-assets-prod --toolkit-stack-name FilmAssetsProdToolkit --method template
+node node_modules/aws-cdk/bin/cdk --app "$prod_assembly" \
+  deploy FilmAssets-prod --profile film-assets-prod --toolkit-stack-name FilmAssetsProdToolkit --exclusively \
+  --method prepare-change-set --change-set-name "$prod_change_set"
+aws cloudformation describe-change-set --profile film-assets-prod --region ap-southeast-2 \
+  --stack-name FilmAssets-prod --change-set-name "$prod_change_set" \
+  --query '{status:Status,execution:ExecutionStatus,changes:Changes[].ResourceChange.{action:Action,id:LogicalResourceId,type:ResourceType,replacement:Replacement}}'
+```
+
+For this follow-up, expect a Worker code update and related CloudFormation dependency evaluation. The two Lambda functions, alarms, metric filters and default-off Voice Design parameter are already deployed. Review the change set for the intended stack, any resource removal or replacement, and any change to Cognito, API Gateway CORS, S3, queue mappings or the existing dialogue settings. Execute the reviewed change set and wait for `UPDATE_COMPLETE` before performing the rollout checks below. Use the previous accepted assembly for an application rollback and keep the additive Neon schema. [AWS CDK diff](https://docs.aws.amazon.com/cdk/v2/guide/ref-cli-cmd-diff.html) · [AWS CDK deployment methods](https://docs.aws.amazon.com/cdk/v2/guide/ref-cli-cmd-deploy.html)
+
+#### Activation sequence
+
+The Sydney production schema, follow-up Worker and launch price are deployed. New Voice Design admission is enabled. The deployed Worker's completed inventory scan listed 32 prompted Gemini voices, and the maintenance counters showed zero wallet or budget mismatches and zero unknown attempts. Studio voice import, Vercel build verification and a funded browser smoke remain pending. A previous orphan-scan lease can cause a skipped scan for up to an hour. Use a completed scan to verify the Gemini list path. [Activation evidence](../SESSION_LOG.md#2026-12-12--production-voice-design-enabled)
+
+1. **Database.** Before deploying, apply migrations through `0024` and the updated `backend/scripts/runtime-grants.sql` as the migration owner, as in step 1. Expect 25 journal rows. A confirmed Gemini creation with missing usage settles customer credits once and retains the call's provider budget hold for cost review.
 2. **Deploy.** Deploy with `FILM_ASSETS_VOICE_DESIGN_WORKER_ENABLED=true`, which is set in the production target above. Then verify that the Worker has `VOICE_DESIGN_WORKER_ENABLED=true`, that `/film-assets/prod/config/voice-design-enabled` reads `false`, and that `/film-assets/prod/secrets/gemini-api-key` is present (the Worker uses the generation key).
 3. **Price.** In the verified direct owner session, run:
 

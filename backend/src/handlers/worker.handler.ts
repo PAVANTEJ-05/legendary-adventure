@@ -291,7 +291,10 @@ export function createWorkerHandler(
             voiceDesign && Date.now() < deadline
               ? await voiceDesign
                   .maintain(pool, {
-                    send: repairSend,
+                    send: deployed ? sendDeployedGeneration : repairSend,
+                    recoveryOnly:
+                      deployed &&
+                      !(await deployedVoiceDesignEnabled().catch(() => false)),
                     deadline: Math.min(deadline, Date.now() + 60_000),
                   })
                   .catch(() => ({ error: true }))

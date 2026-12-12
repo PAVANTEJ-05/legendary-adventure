@@ -164,6 +164,7 @@ export async function purgeWorkspaceStorage(
 
 export async function checkWorkspaceInvariants(pool: Pool) {
   // This is a read-only diagnostic for the local milestone. It never adjusts a balance.
+  // Dialogue and per-item calls commit cost before their attempt is complete.
   const { rows } = await pool.query(`
     WITH ledger AS (
       SELECT org_id, sum(available_delta) AS available, sum(reserved_delta) AS reserved
@@ -174,7 +175,7 @@ export async function checkWorkspaceInvariants(pool: Pool) {
     ), expenses AS (
       SELECT a.budget_month,
         sum(a.actual_cost_micro_usd) FILTER (WHERE a.cost_status='CONFIRMED'
-          OR j.billing_details->>'schema_version'='2') AS committed,
+          OR j.billing_details->>'schema_version' IN ('2','3')) AS committed,
         sum(a.exposure_micro_usd) FILTER (WHERE a.cost_status IN ('EXPOSED','UNKNOWN')) AS reserved
       FROM job_attempts a JOIN jobs j ON j.id=a.job_id
       WHERE a.budget_month IS NOT NULL GROUP BY a.budget_month

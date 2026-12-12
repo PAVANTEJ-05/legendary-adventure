@@ -324,12 +324,12 @@ describe("executeVoiceDesignJob", () => {
     expect(provider.get).toHaveBeenCalledWith(job.state.calls[0].ref);
     expect(provider.design).toHaveBeenCalledTimes(2);
     expect(job.state.charged).toBe(2 * PRICE);
-    // Recovered without reported usage: zero tokens.
+    // Recovery has no usage evidence to report.
     expect(
       valuesOf(job.fake.calls, /record_item_call/)
         .find((values) => values![3] === 0)!
         .slice(6, 9),
-    ).toEqual([0, 0, 0]);
+    ).toEqual([null, null, null]);
     expect(store.objects.size).toBe(2);
   });
 

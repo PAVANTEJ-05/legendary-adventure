@@ -37,6 +37,7 @@ export type ItemRepairConfig = {
   batch: number;
   cooldown: number;
   reconciliationMinutes: number;
+  recoveryOnly?: boolean;
 };
 
 const itemJobs = `FROM jobs j WHERE j.billing_details->>'schema_version'='3'
@@ -49,7 +50,7 @@ const itemJobs = `FROM jobs j WHERE j.billing_details->>'schema_version'='3'
  * refunded, a PROCESSING one without a live lease reconciles (or closes when
  * nothing is in doubt), a RECONCILING one past its deadline closes with what
  * was recorded. Then, with a sender, (re)deliver ACCEPTED and RECONCILING
- * jobs. Failures are counted, never thrown, so the rest of maintenance runs.
+ * jobs. Recovery-only mode wakes RECONCILING jobs while new designs are paused.
  */
 export async function repairItemJobs(
   pool: Pool,
@@ -96,13 +97,13 @@ export async function repairItemJobs(
   const ready = await pool.query<{ id: string }>(
     `SELECT j.id ${itemJobs}
        AND (j.dispatch_retry_after IS NULL OR j.dispatch_retry_after<=statement_timestamp())
-       AND ((j.status='ACCEPTED' AND j.current_attempt_id IS NULL
+       AND ((NOT $2::boolean AND j.status='ACCEPTED' AND j.current_attempt_id IS NULL
              AND j.dispatch_deadline>statement_timestamp()
              AND EXISTS (SELECT 1 FROM provider_controls
                WHERE provider=(j.billing_details->>'provider') AND enabled))
          OR (j.status='RECONCILING' AND j.resolution_deadline>statement_timestamp()))
      ORDER BY j.updated_at,j.id LIMIT $1`,
-    [config.batch],
+    [config.batch, config.recoveryOnly ?? false],
   );
   for (const { id } of ready.rows) {
     if (Date.now() >= deadline) return result;

@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- fake pool and fake modules */
+import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createWorkerHandler,
@@ -7,6 +8,7 @@ import {
   localMockVoiceDesign,
   localVoiceProvider,
 } from "../../../src/handlers/worker.handler.js";
+import { sendDeployedGeneration } from "../../../src/integrations/aws/local-generation-queue.js";
 import type { VoiceProvider } from "../../../src/integrations/gemini/voices.js";
 import type { VoiceDesignWorker } from "../../../src/services/voice-design/worker.js";
 import {
@@ -189,6 +191,54 @@ describe("dead letters", () => {
 });
 
 describe("maintenance", () => {
+  it.each([
+    { flag: "true", recoveryOnly: false },
+    { flag: "false", recoveryOnly: true },
+    { flag: "unreadable", recoveryOnly: true },
+  ])(
+    "uses the deployed sender with legacy off and Voice Design $flag",
+    async ({ flag, recoveryOnly }) => {
+      spyConsole();
+      vi.stubEnv("APP_ENV", "prod");
+      vi.stubEnv("AWS_LAMBDA_FUNCTION_NAME", "film-assets-prod-worker");
+      vi.stubEnv("SSM_PARAMETER_PREFIX", "/film-assets/prod");
+      vi.stubEnv("PRODUCTION_AUDIO", "true");
+      vi.stubEnv("LOCAL_PHASE2", undefined);
+      const read = vi
+        .spyOn(SSMClient.prototype, "send")
+        .mockImplementation(async (command) => {
+          if (!(command instanceof GetParameterCommand))
+            throw new Error("Unexpected SSM operation");
+          if (
+            command.input.Name ===
+            "/film-assets/prod/config/voice-design-enabled"
+          ) {
+            if (flag === "unreadable") throw new Error("SSM unavailable");
+            return { Parameter: { Value: flag } };
+          }
+          return { Parameter: { Value: "false" } };
+        });
+      const fake = createFakePool();
+      const voice = voiceWorker();
+      await expect(
+        handlerWith(fake, voice).handler({ ...SCHED, environment: "prod" }),
+      ).resolves.toMatchObject({ status: "dispatch_maintenance" });
+      expect(voice.maintain).toHaveBeenCalledExactlyOnceWith(
+        fake.pool,
+        expect.objectContaining({ send: sendDeployedGeneration, recoveryOnly }),
+      );
+      expect(
+        read.mock.calls.map(
+          ([command]) => (command as GetParameterCommand).input.Name,
+        ),
+      ).toEqual([
+        "/film-assets/prod/config/live-generation-enabled",
+        "/film-assets/prod/config/gemini-dialogue-enabled",
+        "/film-assets/prod/config/voice-design-enabled",
+      ]);
+    },
+  );
+
   it("runs voice maintenance with a bounded deadline and reports it", async () => {
     const console = spyConsole();
     const fake = createFakePool();
@@ -407,15 +457,18 @@ describe("voiceDesignWorker.run", () => {
     await expect(worker.deadLetter(fake.pool as any, JOB)).resolves.toBe(
       "REFUNDED",
     );
+    const deadline = Date.now() + 60_000;
     const paused = (await worker.maintain(fake.pool as any, {
-      deadline: 60_000,
+      deadline,
     })) as any;
     expect(paused.voices.keepalive).toBeUndefined();
     expect(paused.jobs).toMatchObject({ sent: 0, failed: 0 });
     const sending = (await worker.maintain(fake.pool as any, {
       send: vi.fn(),
-      deadline: 60_000,
+      recoveryOnly: true,
+      deadline,
     })) as any;
     expect(sending.voices.keepalive).toEqual({ kept: 0, failed: 0 });
+    expect(fake.find(/NOT \$2::boolean/)[0].values).toEqual([5, true]);
   });
 });

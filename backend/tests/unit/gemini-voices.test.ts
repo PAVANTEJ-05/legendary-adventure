@@ -407,8 +407,8 @@ describe("list and recovery", () => {
       languageCode: "en-US",
     });
     expect(seen.map((s) => [s.method, s.url])).toEqual([
-      ["GET", "/v1beta/voices?pageSize=50"],
-      ["GET", "/v1beta/voices?pageSize=50&pageToken=t2"],
+      ["GET", "/v1beta/voices?type=prompted&page_size=50"],
+      ["GET", "/v1beta/voices?type=prompted&page_size=50&page_token=t2"],
     ]);
   });
 

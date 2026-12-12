@@ -4,7 +4,9 @@ Use the [production deployment checklist](docs/production-deployment-checklist.m
 
 ## Live production release
 
-`FilmAssets-prod` is deployed in Sydney with a **512 MB Worker**. The isolated production Neon branch has all 23 verified migration hashes and dedicated pooled runtime credentials. The production API health, origin preflight, Cognito configuration, private S3 configuration and Worker maintenance passed. Automatic dialogue is enabled for eligible funded organizations under the **USD 25 UTC monthly application cap**. The shared Gemini project has its own provider quotas across the two stages. The dev CloudFormation timestamp and outputs matched pre-deployment values.
+`FilmAssets-prod` is deployed in Sydney with a **512 MB Worker**. The isolated production Neon branch has dedicated pooled runtime credentials. The production API health, origin preflight, Cognito configuration, private S3 configuration and Worker maintenance passed at the initial audio deployment. Automatic dialogue was enabled for eligible funded organizations under the **USD 25 UTC monthly application cap**. The dev CloudFormation timestamp and outputs matched pre-deployment values.
+
+Production Voice Design admission is enabled at **1,200 credits per successfully created variant**, up to three variants per job. All **25 Neon migration hashes through `0024`** were verified. The 512 MB Worker passed its inventory and accounting checks. The operator confirmed the hosted build and a billed variant with a preview. The frontend fix for Keep passed local verification and needs a Vercel rebuild. Retry Keep on the existing variant, then use the saved voice in Speak. Studio voice import is pending separately. [Hosted smoke and fix](SESSION_LOG.md#2026-12-12--hosted-voice-design-keep)
 
 The operator controls the Vercel cutover. Deploy the production-enabled frontend source revision and set these public values on its Production environment.
 

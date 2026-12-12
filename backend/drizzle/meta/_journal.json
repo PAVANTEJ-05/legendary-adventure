@@ -169,6 +169,13 @@
       "when": 1796983873522,
       "tag": "0023_voice_design",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797064571298,
+      "tag": "0024_voice_design_unknown_cost",
+      "breakpoints": true
     }
   ]
 }
