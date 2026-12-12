@@ -11,4 +11,8 @@ Provide a direct `/admins` page for signed-in platform admins. Keep workspace na
 
 - The frontend production build emits a distinct `/admins` route. A local Chromium smoke visited it directly, verified the non-admin gate, signed in as the mock platform admin, granted 500 fixture credits, and confirmed the new balance and absence of an admin link in the studio.
 - The isolated PostgreSQL test exercised the real API and `film_runtime` grants. It verified unauthenticated and non-admin denial, keyset pagination, exact lookup, a bigint credit grant that applied once across retries, account suspension and redacted audit projections.
-- The dashboard uses the existing Cognito callback and access token. The admin API is deployed on `FilmAssets-prod`. Live health, unauthenticated route protection, and Vercel preflight for grants and account changes passed. Runtime grants and the migration chain already support the queries. The Vercel page release and signed-in browser acceptance are pending.
+- The dashboard uses the existing Cognito callback and access token. The admin API is deployed on `FilmAssets-prod`. Live health, unauthenticated route protection, and Vercel preflight for grants and account changes passed. Runtime grants and the migration chain already support the queries.
+
+## Credit grant discoverability
+
+The operator confirmed the Vercel release and found the credit grant difficult to locate. The updated Workspaces directory has a **Grant credits** button on each row. It opens a dialog showing the selected recipient, balance, amount and audit reason. **Manage access** stays separate. Desktop and mobile browser smoke passed with mock credits, including confirmation, receipt, refreshed balance and rejection for a non-admin. The updated frontend needs a Vercel release.

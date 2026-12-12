@@ -39,7 +39,10 @@ function DirectoryPane({
   const [directory, setDirectory] = useState<Directory>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [selection, setSelection] = useState<string>();
+  const [selection, setSelection] = useState<{
+    orgId: string;
+    action: "credits" | "access";
+  }>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -74,7 +77,7 @@ function DirectoryPane({
   }
 
   const selected = directory?.items.find(
-    (workspace) => workspace.org_id === selection,
+    (workspace) => workspace.org_id === selection?.orgId,
   );
   return (
     <section className={styles.panel} aria-labelledby="workspaces">
@@ -129,9 +132,6 @@ function DirectoryPane({
                 <th scope="col">Workspace and owner</th>
                 <th scope="col">Credits</th>
                 <th scope="col">Access</th>
-                <th scope="col">
-                  <span className="sr-only">Workspace actions</span>
-                </th>
               </tr>
             </thead>
             <tbody>
@@ -141,6 +141,36 @@ function DirectoryPane({
                     <strong>{workspace.email ?? "Email unavailable"}</strong>
                     <small>{workspace.name}</small>
                     <code>{workspace.org_id}</code>
+                    <div className={styles.workspaceButtons}>
+                      <button
+                        type="button"
+                        className={styles.primary}
+                        aria-haspopup="dialog"
+                        aria-label={`Grant credits to ${workspace.email ?? workspace.org_id}`}
+                        onClick={() =>
+                          setSelection({
+                            orgId: workspace.org_id,
+                            action: "credits",
+                          })
+                        }
+                      >
+                        Grant credits
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.secondary}
+                        aria-haspopup="dialog"
+                        aria-label={`Manage access for ${workspace.email ?? workspace.org_id}`}
+                        onClick={() =>
+                          setSelection({
+                            orgId: workspace.org_id,
+                            action: "access",
+                          })
+                        }
+                      >
+                        Manage access
+                      </button>
+                    </div>
                   </td>
                   <td>
                     {creditAmount(workspace.available)} available
@@ -161,37 +191,19 @@ function DirectoryPane({
                           : "Active"}
                     </span>
                   </td>
-                  <td>
-                    <button
-                      type="button"
-                      className={styles.secondary}
-                      aria-expanded={selection === workspace.org_id}
-                      onClick={() =>
-                        setSelection(
-                          selection === workspace.org_id
-                            ? undefined
-                            : workspace.org_id,
-                        )
-                      }
-                    >
-                      {selection === workspace.org_id ? "Close" : "Manage"}
-                      <span className="sr-only">
-                        {" "}
-                        {workspace.email ?? workspace.org_id}
-                      </span>
-                    </button>
-                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-      {selected && (
+      {selected && selection && (
         <WorkspaceActions
-          key={selected.org_id}
+          key={selected.org_id + ":" + selection.action}
           workspace={selected}
           actor={actor}
+          action={selection.action}
+          onClose={() => setSelection(undefined)}
           onUpdated={onUpdated}
         />
       )}

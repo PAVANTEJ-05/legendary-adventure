@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { errorText } from "@/lib/api";
 import {
   creditAmount,
@@ -13,10 +13,14 @@ import styles from "./admin.module.css";
 export default function WorkspaceActions({
   workspace,
   actor,
+  action,
+  onClose,
   onUpdated,
 }: {
   workspace: Workspace;
   actor: string;
+  action: "credits" | "access";
+  onClose: () => void;
   onUpdated: () => void;
 }) {
   const [credits, setCredits] = useState("");
@@ -28,10 +32,15 @@ export default function WorkspaceActions({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ error: boolean; message: string }>();
   const submitting = useRef(false);
+  const dialog = useRef<HTMLDialogElement>(null);
   const user = target === "users";
   const active = user ? workspace.user_active : workspace.org_active;
   const account = user ? "user" : "workspace";
   const operation = active ? "Suspend" : "Reactivate";
+
+  useEffect(() => {
+    if (dialog.current && !dialog.current.open) dialog.current.showModal();
+  }, []);
 
   async function run(action: () => Promise<string>) {
     if (submitting.current) return;
@@ -106,10 +115,31 @@ export default function WorkspaceActions({
   }
 
   return (
-    <div className={styles.actions}>
+    <dialog
+      ref={dialog}
+      className={styles.workspaceDialog}
+      aria-labelledby="admin-workspace-action"
+      onClose={onClose}
+      onCancel={(event) => {
+        if (submitting.current) event.preventDefault();
+      }}
+    >
+      <div className={styles.sectionTitle}>
+        <h2 id="admin-workspace-action">
+          {action === "credits" ? "Grant credits" : "Manage account access"}
+        </h2>
+        <button
+          type="button"
+          className={styles.secondary}
+          disabled={busy}
+          onClick={() => dialog.current?.close()}
+        >
+          Close
+        </button>
+      </div>
       <div className={styles.selection}>
         <div>
-          <h3>{workspace.email ?? workspace.name}</h3>
+          <strong>{workspace.email ?? workspace.name}</strong>
           <code>{workspace.org_id}</code>
         </div>
         <span>
@@ -117,9 +147,8 @@ export default function WorkspaceActions({
           {creditAmount(workspace.reserved)} reserved
         </span>
       </div>
-      <div className={styles.actionGrid}>
-        <form onSubmit={grant}>
-          <h4>Grant credits</h4>
+      {action === "credits" ? (
+        <form className={styles.dialogForm} onSubmit={grant}>
           <label>
             Credits
             <input
@@ -152,8 +181,8 @@ export default function WorkspaceActions({
             </p>
           )}
         </form>
-        <form onSubmit={changeAccount}>
-          <h4>Account access</h4>
+      ) : (
+        <form className={styles.dialogForm} onSubmit={changeAccount}>
           <label>
             Account
             <select
@@ -188,7 +217,7 @@ export default function WorkspaceActions({
             <p className={styles.muted}>Your own user account is protected.</p>
           )}
         </form>
-      </div>
+      )}
       {notice && (
         <p
           role={notice.error ? "alert" : "status"}
@@ -197,6 +226,6 @@ export default function WorkspaceActions({
           {notice.message}
         </p>
       )}
-    </div>
+    </dialog>
   );
 }

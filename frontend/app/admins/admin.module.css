@@ -29,8 +29,7 @@
 .header h1,
 .sectionTitle h2,
 .panel h2,
-.panel h3,
-.selection h3 {
+.panel h3 {
   margin: 0;
   line-height: 1.25;
 }
@@ -206,14 +205,40 @@
   color: #912b41;
 }
 
-.actions {
-  margin-top: 1rem;
-  padding: 1rem;
-  border-radius: 12px;
-  background: #f8f7fb;
+.workspaceButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
 }
 
-.actionGrid,
+.workspaceButtons button {
+  padding: 0.3rem 0.55rem;
+  font-size: 0.8rem;
+}
+
+.workspaceDialog {
+  width: min(34rem, 100% - 1.5rem);
+  max-height: calc(100dvh - 1.5rem);
+  padding: 1.25rem;
+  border: 1px solid #e4e2ed;
+  border-radius: 12px;
+  background: #fff;
+  color: #262435;
+}
+
+.workspaceDialog::backdrop {
+  background: rgb(30 25 48 / 48%);
+}
+
+.workspaceDialog .selection {
+  margin-block: 0.8rem 1rem;
+  padding: 0.65rem;
+  background: #f8f7fb;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
 .activity,
 .metrics {
   display: grid;
@@ -221,21 +246,13 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.actionGrid form,
-.actionGrid label {
+.dialogForm,
+.dialogForm label {
   display: grid;
   gap: 0.45rem;
 }
 
-.actionGrid form {
-  align-content: start;
-}
-
-.actionGrid h4 {
-  margin-bottom: 0;
-}
-
-.actionGrid button {
+.dialogForm button {
   justify-self: start;
 }
 
@@ -297,8 +314,7 @@
 }
 
 @media (max-width: 700px) {
-  .activity,
-  .actionGrid {
+  .activity {
     grid-template-columns: 1fr;
   }
   .metrics {
