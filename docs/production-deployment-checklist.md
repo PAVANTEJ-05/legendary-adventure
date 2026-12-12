@@ -6,7 +6,7 @@ Every eligible user can sign in, use the workspace and generate Gemini speech au
 **Current release blocker**  
 The production audio release adds its own API admission and dispatch, Worker execution and recovery, lifecycle scheduling, IAM and frontend feature wiring. It uses the approved 512 MB Worker configuration. The Sydney dev preview continues to use its own stack and configuration. Vercel must deploy the production-enabled frontend revision with the production API and Cognito outputs for the hosted workspace to reach the new stack.
 
-Voice Design, voice replication, SFX/BGM, payments and team features are deferred under the current MVP scope. [Project specification](../PROJECT_CONTEXT.md)
+Voice Design is part of this release: org-owned Gemini designed voices at 1200 credits per created sample. It stays off until the [Voice Design go-live steps](../infra/README.md#turn-on-voice-design) are complete. Voice replication, SFX/BGM, payments and team features are deferred under the current MVP scope. [Project specification](../PROJECT_CONTEXT.md)
 
 ## 1. Confirm production inputs
 
@@ -35,7 +35,7 @@ The target-specific offline assembly is `/tmp/la-sydney-prod-371861911846`. Its 
 
 ## 3. Migrate production Neon and deploy the AWS baseline
 
-- [ ] Match the confirmed Neon host, branch, database and migration owner. Capture a restore point and rehearse the promoted SQL on an isolated schema-only copy or an equivalent production-shaped database. Verify the installed journal is an exact prefix, then apply the pending Drizzle chain through `0022` and the reviewed runtime grants. Expect **23 matching hashes** for the current chain. Use the direct TLS owner connection for migration and the separate pooled TLS runtime connection for verification. [Neon runbook](../infra/README.md#prepare-production-neon)
+- [ ] Match the confirmed Neon host, branch, database and migration owner. Capture a restore point and rehearse the promoted SQL on an isolated schema-only copy or an equivalent production-shaped database. Verify the installed journal is an exact prefix, then apply the pending Drizzle chain through `0022` and the reviewed runtime grants. Expect **24 matching hashes** for the current chain (`0023` adds Voice Design). Use the direct TLS owner connection for migration and the separate pooled TLS runtime connection for verification. [Neon runbook](../infra/README.md#prepare-production-neon)
 - [ ] Verify the runtime role can use the required app tables and functions, can update the verified email column, and cannot update identity columns or administer the database. For an existing environment, reconcile job, asset, credit and provider totals against the pre-migration snapshot. Any real identity migration needs an approved mapping that preserves ownership and balances.
 - [ ] Verify the production AWS profile resolves to the intended account. Bootstrap or verify `FilmAssetsProdToolkit` with qualifier `filmprod` and the approved execution role. Synthesize for the actual account and HTTPS origin. Review the CloudFormation change set for IAM and stateful replacements, then deploy `FilmAssets-prod` with paid generation off. [AWS runbook](../infra/README.md#deploy-the-production-baseline)
 - [ ] Verify termination protection, API health, private S3 public-access blocks, exact-origin CORS and Cognito callback/logout settings. Confirm alarms and SNS delivery. Keep production runtime secrets in KMS-backed SSM, with separate access for the API tokenizer and Worker generation key. Use only server-side secrets. Point Vercel at the production API and Cognito outputs.
@@ -57,6 +57,16 @@ For the production frontend, set `NEXT_PUBLIC_AUTH_MODE=cognito`, `NEXT_PUBLIC_A
 
 - [ ] Install the approved current production rate card and UTC provider budget. Confirm the production Gemini billing tier and quotas and the higher rates that take effect on January 1, 2027 if deploying after the December card expires.
 - [ ] Record acceptance and operator approval to open funded production accounts. Enable the production controls, verify their readback, then repeat hosted smoke without using a dev flag, dev organization ID or dev credentials.
+
+## 4a. Turn on Voice Design
+
+- [ ] Apply `0023` and the updated runtime grants. Deploy with `FILM_ASSETS_VOICE_DESIGN_WORKER_ENABLED=true`, and verify that `config/voice-design-enabled` reads `false` and that the generation key is present.
+- [ ] Install the launch price with `backend/scripts/voice-design-pricing.sql`, and read back one enabled Gemini rule at 1200 credits with up to 3 variants.
+- [ ] Import the Studio (GLOBAL) voices with `import-global-voices.ts`, dry run first. Redeploy the Vercel production frontend from the same revision.
+- [ ] Set `/film-assets/prod/config/voice-design-enabled` to `true` and read it back. With a funded test account, run a one-variant design: expect one 1200-credit charge, a playable preview, Keep, and the voice usable in Speak. Confirm that the voice design alarms are quiet.
+- [ ] To pause, set the flag to `false`. Existing voices, keep-alive and purge continue. Dev and prod share the Gemini project's voice limit.
+
+[Voice Design go-live](../infra/README.md#turn-on-voice-design)
 
 ## 5. Roll back if acceptance fails
 
