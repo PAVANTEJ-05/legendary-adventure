@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { fmtClock } from "@/lib/format";
-import { errorToast } from "@/lib/toast";
+import { errorToast, toast } from "@/lib/toast";
 import {
   loadAudio,
   claimPlayback,
@@ -86,24 +86,30 @@ export default function Player({
       return loading;
     }
 
-    async function play() {
+    async function play(userRequested = false) {
       try {
-        if (!data) setButton("loading");
-        await ensure();
+        if (!data) {
+          setButton("loading");
+          await ensure();
+        }
         if (disposed) return;
         claimPlayback(handle);
         await audio.play();
       } catch (err: any) {
+        if (disposed) return;
         setButton("paused");
-        if (err?.name !== "NotAllowedError")
+        if (err?.name === "NotAllowedError") {
+          if (userRequested) toast("Audio is ready. Tap Play again.");
+        } else {
           errorToast(err, "Could not play this audio.");
+        }
       }
     }
     function pause() {
       audio.pause();
     }
     function toggle() {
-      if (audio.paused) play();
+      if (audio.paused) play(true);
       else pause();
     }
     const handle: PlayerHandle = { pause };

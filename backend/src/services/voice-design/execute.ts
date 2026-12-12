@@ -22,6 +22,8 @@ import type { Pool } from "pg";
 import { z } from "zod";
 import {
   callDisplayName,
+  voiceCreateTimeoutMs,
+  type DesignFailure,
   type DesignOutcome,
   type DesignUsage,
   type ProviderVoice,
@@ -42,7 +44,8 @@ export type VoiceDesignSettings = {
   ceilingMicroUsd: bigint;
   /**
    * Time one design call may take with its recovery and upload. No call
-   * starts with less than this left before the deadline. Default 75 s.
+   * starts with less than this left before the deadline. Defaults to 125 s
+   * for create and 75 s for reconciliation.
    */
   callReserveMs?: number;
 };
@@ -57,7 +60,8 @@ export type VoiceDesignDeps = {
   log?: (event: Record<string, unknown>) => void;
 };
 
-const defaultCallReserveMs = 75_000;
+const createReserveMs = voiceCreateTimeoutMs + 25_000;
+const recoveryReserveMs = 75_000;
 const oneDayMs = 86_400_000;
 
 const designInput = z.object({
@@ -296,6 +300,7 @@ async function recoverCall(
   ordinal: number,
   state: "SUBMITTED" | "UNKNOWN",
   final: boolean,
+  failure?: Extract<DesignFailure, { kind: "unknown" }>,
 ): Promise<"recorded" | "pending" | "stale" | "failed" | "unresolved"> {
   const name = voiceCallDisplayName(ctx.input.name, ctx.attemptId, ordinal);
   let found: ProviderVoice | null | undefined;
@@ -312,7 +317,14 @@ async function recoverCall(
     });
     return status === "recorded" ? "failed" : "stale";
   }
-  failed(ctx, ordinal, "unknown");
+  failed(
+    ctx,
+    ordinal,
+    "unknown",
+    failure === undefined
+      ? {}
+      : { reason: failure.reason, status: failure.status },
+  );
   if (state === "SUBMITTED") {
     const status = await recordCall(ctx, ordinal, "unknown");
     if (status !== "recorded") return "stale";
@@ -412,6 +424,7 @@ async function design(ctx: Context, ordinal: number): Promise<DesignOutcome> {
 async function runCall(
   ctx: Context,
   ordinal: number,
+  deadline: number | undefined,
 ): Promise<"done" | "stale"> {
   const outcome = await design(ctx, ordinal);
   if (outcome.kind === "created") {
@@ -425,13 +438,28 @@ async function runCall(
     return kept === "stale" ? "stale" : "done";
   }
   if (outcome.kind === "unknown") {
-    // Unresolved: the call stays in doubt and settle_item_job waits for it.
-    const recovered = await recoverCall(ctx, ordinal, "SUBMITTED", false);
+    // After a slow create, persist the uncertainty before Lambda runs out of
+    // time. Scheduled reconciliation looks up the existing call by name.
+    if (deadline !== undefined && ctx.now() + recoveryReserveMs > deadline) {
+      failed(ctx, ordinal, "unknown", {
+        reason: outcome.reason,
+        status: outcome.status,
+      });
+      const status = await recordCall(ctx, ordinal, "unknown");
+      return status === "recorded" ? "done" : "stale";
+    }
+    const recovered = await recoverCall(
+      ctx,
+      ordinal,
+      "SUBMITTED",
+      false,
+      outcome,
+    );
     return recovered === "stale" ? "stale" : "done";
   }
   const code =
     outcome.kind === "rejected" ? outcome.code : `HTTP_${outcome.status}`;
-  failed(ctx, ordinal, outcome.kind, { code });
+  failed(ctx, ordinal, outcome.kind, { code, status: outcome.status });
   const status =
     outcome.kind === "credential"
       ? await recordCall(ctx, ordinal, "credential_error")
@@ -455,7 +483,7 @@ async function runCalls(
   items: number,
   deps: VoiceDesignDeps,
 ): Promise<"done" | "stale"> {
-  const reserve = deps.settings.callReserveMs ?? defaultCallReserveMs;
+  const reserve = deps.settings.callReserveMs ?? createReserveMs;
   // The calls start together, so one check covers them all. Calls not begun
   // are cancelled (never charged) by settle_item_job.
   if (deps.deadline !== undefined && ctx.now() + reserve > deps.deadline) {
@@ -490,7 +518,7 @@ async function runCalls(
   }
 
   const results = await Promise.allSettled(
-    begun.map((ordinal) => runCall(ctx, ordinal)),
+    begun.map((ordinal) => runCall(ctx, ordinal, deps.deadline)),
   );
   // Every call has finished; a database error still fails the run.
   for (const result of results)
@@ -516,7 +544,7 @@ async function reconcile(
   if (!claim) return { status: "skipped" };
   const parsed = reconciliation.parse(claim);
   const ctx = context(pool, jobId, parsed, deps);
-  const reserve = deps.settings.callReserveMs ?? defaultCallReserveMs;
+  const reserve = deps.settings.callReserveMs ?? recoveryReserveMs;
   // One call at a time: reconciliation makes no new voice and is not urgent.
   for (const call of parsed.calls ?? []) {
     if (deps.deadline !== undefined && ctx.now() + reserve > deps.deadline)

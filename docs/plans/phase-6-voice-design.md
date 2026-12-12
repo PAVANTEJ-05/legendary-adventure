@@ -60,7 +60,7 @@ Branch `feat/voice-design`, from `main` at `17472db`. This doc records the opera
 ## Backend
 
 - **`backend/src/services/registry.ts`.** A `ServiceModule` has a request schema, estimate, admit, executor, dead-letter and catalog entry. The API and Worker route registered modules first and fall through to the existing TTS and dialogue code unchanged.
-- **`services/voice-design/`.** Contracts (`variants` 1–3, name, description, gender, language, optional `base_voice`), estimate (`1200 × variants`), admission (capacity check), and an executor that makes one call per variant and is recoverable. The variant calls run in parallel (each call takes about 20–27 s): every call is begun, then all are made at once, and the job settles after the last one ends. One failed, refused, throttled or unknown call does not stop the others; only created voices are charged. The 75 s time reserve is checked once, before the calls start. Reconciliation still resolves calls one at a time. It uses the Gemini voices adapter or a mock adapter. Samples go to `org/{org}/jobs/{job}/attempts/{attempt}/variants/{n}/sample.wav`.
+- **`services/voice-design/`.** Contracts (`variants` 1–3, name, description, gender, language, optional `base_voice`), estimate (`1200 × variants`), admission (capacity check), and an executor that makes one call per variant and is recoverable. The variant calls run in parallel. The job settles after the last call ends, and only created voices are charged. The Worker checks for 125 seconds before starting the calls. Each create has a 100-second HTTP timeout. Reconciliation resolves calls one at a time with a 75-second reserve. Samples go to `org/{org}/jobs/{job}/attempts/{attempt}/variants/{n}/sample.wav`.
 - **Recovery.** `display_name` carries a call reference. After a timeout or crash, `voices.list` finds the created voice, so no duplicate is made and the user is charged once.
 - **API.**
   - `GET /v1/catalog`.
@@ -104,6 +104,12 @@ Local tests passed for a recovered create and duplicate delivery, mixed metered 
 Use Gemini's prompted-voice filter and REST pagination for both recovery and the inventory scan. The scheduler should use the deployed Voice Design Worker to resume reconciliation and process existing voice expiry requests, with its new-design flag governing redispatch of accepted designs. Verify the production handler with the legacy flag off, the approved pause behavior, and the dispatch selection against local PostgreSQL. Prepare a code-only production update after the focused checks.
 
 The fixes passed the focused handler, Gemini adapter, and PostgreSQL regressions. The strictly synthesized production update changes the Worker code asset. Deployment verification will include a completed production orphan inventory scan. [Session evidence](../../SESSION_LOG.md#2026-12-12--voice-design-production-activation-fixes)
+
+### Production create timeouts
+
+Recent production requests crossed the old 60-second create cutoff. Give Gemini 100 seconds and reserve another 25 seconds in the executor for preview and database work. If an ambiguous create leaves less than 75 seconds, record its unknown outcome and let scheduled reconciliation look up the existing call. Log the adapter's failure reason or HTTP status and code. Existing customer reservations and provider cost accounting use the same recovery and settlement paths.
+
+The deadline, deferred lookup and settlement tests passed with mocked Gemini and disposable PostgreSQL. The Sydney production Worker update completed and its new revision is active. A fresh funded single-variant check remains pending. [Deployment evidence](../../SESSION_LOG.md#2026-12-12--production-voice-design-timeout-fix-deployed)
 
 ## API contract (shared by the backend and frontend slices)
 

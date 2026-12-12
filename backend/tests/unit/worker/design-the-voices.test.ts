@@ -254,6 +254,7 @@ describe("executeVoiceDesignJob", () => {
       ordinal: 1,
       outcome: "rejected",
       code: "INVALID_ARGUMENT",
+      status: 400,
     });
   });
 
@@ -345,7 +346,7 @@ describe("executeVoiceDesignJob", () => {
   it("leaves an unknown call that is not listed yet in doubt, keeps the others and does not settle yet", async () => {
     const job = itemJobPool({ items: 3 });
     const provider = scriptedProvider({
-      0: { kind: "unknown", reason: "network" },
+      0: { kind: "unknown", reason: "server", status: 504 },
     });
     const { result, log } = run(job, provider);
     await expect(result).resolves.toEqual({ status: "pending" });
@@ -361,6 +362,8 @@ describe("executeVoiceDesignJob", () => {
       expect.objectContaining({
         event: "voice_design_call_failed",
         outcome: "unknown",
+        reason: "server",
+        status: 504,
         ordinal: 0,
       }),
     );
@@ -375,6 +378,30 @@ describe("executeVoiceDesignJob", () => {
     const { result } = run(job, provider);
     await expect(result).resolves.toEqual({ status: "pending" });
     expect(job.state.calls[0].state).toBe("UNKNOWN");
+  });
+
+  it("records a slow timeout for scheduled recovery without a second network call", async () => {
+    const job = itemJobPool({ items: 1 });
+    const provider = scriptedProvider();
+    let clock = T0;
+    provider.design.mockImplementationOnce(async () => {
+      clock += 100_000;
+      return { kind: "unknown", reason: "timeout" };
+    });
+    const { result, log } = run(job, provider, {
+      now: () => clock,
+      deadline: T0 + 140_000,
+    });
+    await expect(result).resolves.toEqual({ status: "pending" });
+    expect(provider.design).toHaveBeenCalledTimes(1);
+    expect(provider.findByDisplayName).not.toHaveBeenCalled();
+    expect(job.state.calls[0].state).toBe("UNKNOWN");
+    expect(job.state.charged).toBeNull();
+    expect(events(log)[0]).toMatchObject({
+      event: "voice_design_call_failed",
+      outcome: "unknown",
+      reason: "timeout",
+    });
   });
 
   it("never creates twice for the same call reference", async () => {
@@ -422,10 +449,10 @@ describe("executeVoiceDesignJob", () => {
     expect(job.state.charged).toBe(PRICE);
   });
 
-  it("starts no call without the 75 s reserve; all are cancelled and refunded", async () => {
+  it("starts no call without the 125 s reserve; all are cancelled and refunded", async () => {
     const job = itemJobPool({ items: 3 });
     const { result, log, provider } = run(job, scriptedProvider(), {
-      deadline: T0 + 74_999,
+      deadline: T0 + 124_999,
     });
     await expect(result).resolves.toEqual({ status: "refunded" });
     expect(provider.design).not.toHaveBeenCalled();
@@ -456,7 +483,7 @@ describe("executeVoiceDesignJob", () => {
     });
     const { result, log } = run(job, provider, {
       now: () => clock,
-      deadline: T0 + 75_000,
+      deadline: T0 + 125_000,
     });
     await expect(result).resolves.toEqual({ status: "completed" });
     expect(provider.design).toHaveBeenCalledTimes(3);

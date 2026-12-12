@@ -714,7 +714,7 @@ dialog.small .dialog-body p { margin: 0; color: var(--ink-2); }
 }
 
 @media (max-width: 1080px) {
-  .speak-grid, .design-grid, .account-grid { grid-template-columns: 1fr; }
+  .speak-grid, .design-grid, .account-grid { grid-template-columns: minmax(0, 1fr); }
   .takes { position: static; height: auto; max-height: 70vh; }
   .composer { min-height: 0; }
   .clips-layout { grid-template-columns: 1fr; gap: 16px; }
@@ -955,6 +955,44 @@ dialog::backdrop { background: rgba(60, 40, 70, .28); backdrop-filter: blur(6px)
 @media (max-width: 860px) {
   .rail { top: 10px; height: auto; margin: 10px; border-radius: 22px; padding: 10px 12px; gap: 10px; }
   .main { padding-top: 16px; }
+}
+
+@media (max-width: 600px) {
+  .rail { flex-wrap: wrap; }
+  .rail-foot { order: 1; margin-left: auto; border-top: 0; }
+  .rail .nav {
+    order: 2;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    width: 100%;
+    margin: 0;
+  }
+  .rail .nav-group { display: contents; }
+  .rail .nav a {
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 5px 1px;
+    border-radius: 12px;
+    text-align: center;
+    white-space: normal;
+  }
+  .rail .nav a .label-text { display: block; font-size: 10px; line-height: 1.2; }
+  .rail .org-switch { display: inline-block; max-width: 46vw; margin: 0; }
+  .rail .org-switch[hidden] { display: none; }
+  .rail-foot { display: flex; align-items: center; gap: 6px; }
+  .design-grid .row > .field { min-width: 0; }
+  #design-gender {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-radius: 18px;
+  }
+  #design-gender button { min-height: 44px; padding-inline: 6px; }
+  .design-grid .input, .design-grid .textarea, .design-grid .select { font-size: 16px; }
+  .profile-row { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .profile-row .grow { min-width: 0; }
+  .player { grid-template-columns: auto minmax(0, 1fr) auto; }
 }
 
 /* ===================== Platform migration additions ===================== */

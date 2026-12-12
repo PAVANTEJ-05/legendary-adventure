@@ -327,6 +327,32 @@ aws cloudformation describe-change-set --profile film-assets-prod --region ap-so
 
 For this follow-up, expect a Worker code update and related CloudFormation dependency evaluation. The two Lambda functions, alarms, metric filters and default-off Voice Design parameter are already deployed. Review the change set for the intended stack, any resource removal or replacement, and any change to Cognito, API Gateway CORS, S3, queue mappings or the existing dialogue settings. Execute the reviewed change set and wait for `UPDATE_COMPLETE` before performing the rollout checks below. Use the previous accepted assembly for an application rollback and keep the additive Neon schema. [AWS CDK diff](https://docs.aws.amazon.com/cdk/v2/guide/ref-cli-cmd-diff.html) · [AWS CDK deployment methods](https://docs.aws.amazon.com/cdk/v2/guide/ref-cli-cmd-deploy.html)
 
+#### Roll out the Voice Design timeout fix
+
+For Sydney production in account `371861911846`, use `film-assets-prod` and the already-synthesized `/tmp/la-prod-voice-design-timeout` assembly. It allows one Gemini create request per variant to run up to 100 seconds. When time is short, the Worker records ambiguous calls for its scheduled lookup. The proposed CloudFormation update changes the code of `Worker11F36D0F` and may evaluate dependent references.
+
+Run the production account and role checks above. From `infra/`, prepare the change set:
+
+```bash
+node node_modules/aws-cdk/bin/cdk --app /tmp/la-prod-voice-design-timeout \
+  deploy FilmAssets-prod --profile film-assets-prod --toolkit-stack-name FilmAssetsProdToolkit --exclusively \
+  --method prepare-change-set --change-set-name film-assets-prod-voice-design-timeout
+aws cloudformation describe-change-set --profile film-assets-prod --region ap-southeast-2 \
+  --stack-name FilmAssets-prod --change-set-name film-assets-prod-voice-design-timeout \
+  --query 'Changes[].ResourceChange.{action:Action,id:LogicalResourceId,replacement:Replacement}'
+```
+
+Review the change set for the Worker code update, dependent evaluations, and zero replacements or removals. Execute the reviewed change set:
+
+```bash
+aws cloudformation execute-change-set --profile film-assets-prod --region ap-southeast-2 \
+  --stack-name FilmAssets-prod --change-set-name film-assets-prod-voice-design-timeout
+aws cloudformation wait stack-update-complete --profile film-assets-prod --region ap-southeast-2 \
+  --stack-name FilmAssets-prod
+```
+
+Check that the Worker is active with its new code hash. From a funded test workspace, create one fresh variant and verify its preview and single 1,200-credit settlement. For a failed call, check `voice_design_call_failed` in the Worker logs for the reason or provider HTTP status and code, and confirm the terminal ledger entry. For rollback, prepare and review a change set from `/tmp/la-prod-media-gen-store-assembly`, the prior production assembly with both frontend origins.
+
 #### Activation sequence
 
 The Sydney production schema, follow-up Worker and launch price are deployed. New Voice Design admission is enabled. The deployed Worker's completed inventory scan listed 32 prompted Gemini voices, and the maintenance counters showed zero wallet or budget mismatches and zero unknown attempts. Studio voice import, Vercel build verification and a funded browser smoke remain pending. A previous orphan-scan lease can cause a skipped scan for up to an hour. Use a completed scan to verify the Gemini list path. [Activation evidence](../SESSION_LOG.md#2026-12-12--production-voice-design-enabled)

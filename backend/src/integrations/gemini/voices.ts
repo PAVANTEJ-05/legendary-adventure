@@ -23,8 +23,9 @@ const maxErrorBodyBytes = 65_536;
 const listPageSize = 50;
 const keepAliveText = "Hi.";
 const keepAliveMaxOutputTokens = 50;
+export const voiceCreateTimeoutMs = 100_000;
 const defaultTimeouts = {
-  createMs: 60_000,
+  createMs: voiceCreateTimeoutMs,
   readMs: 20_000,
   removeMs: 20_000,
   keepAliveMs: 20_000,
@@ -78,6 +79,8 @@ export type DesignFailure =
   | {
       kind: "unknown";
       reason: "timeout" | "network" | "server" | "malformed";
+      /** HTTP status when the provider returned a server error. */
+      status?: number;
       voiceId?: string;
     };
 export type DesignOutcome =
@@ -250,7 +253,7 @@ function classify(exchanged: Exchange, apiKey: string): DesignFailure {
   if (status === 429 || providerCode === "RESOURCE_EXHAUSTED")
     return { kind: "throttled", status };
   if (status >= 500 && status <= 599)
-    return { kind: "unknown", reason: "server" };
+    return { kind: "unknown", reason: "server", status };
   if (status >= 400 && status <= 499) {
     const message = (parsed.success ? (parsed.data.error.message ?? "") : "")
       .split(apiKey)

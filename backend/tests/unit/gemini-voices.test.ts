@@ -229,9 +229,14 @@ describe("design", () => {
     [
       "500",
       json(googleError(500, "INTERNAL"), 500),
-      { kind: "unknown", reason: "server" },
+      { kind: "unknown", reason: "server", status: 500 },
     ],
-    ["503", raw("", 503), { kind: "unknown", reason: "server" }],
+    ["503", raw("", 503), { kind: "unknown", reason: "server", status: 503 }],
+    [
+      "504",
+      json(googleError(504, "DEADLINE_EXCEEDED"), 504),
+      { kind: "unknown", reason: "server", status: 504 },
+    ],
     ["302", raw("", 302), { kind: "unknown", reason: "malformed" }],
     ["malformed JSON", raw("{"), { kind: "unknown", reason: "malformed" }],
     [
@@ -516,6 +521,7 @@ describe("get and remove", () => {
     await expect(provider.get(voiceId)).rejects.toMatchObject({
       kind: "unknown",
       reason: "server",
+      status: 500,
     });
     await expect(provider.get(voiceId)).rejects.toMatchObject({
       kind: "unknown",

@@ -357,6 +357,7 @@ export default function Studio() {
     <Link
       href={href}
       data-route={route}
+      aria-label={label}
       aria-current={route === page ? "page" : undefined}
     >
       <Icon name={icon} />
@@ -464,6 +465,7 @@ export default function Studio() {
                 className="account-link"
                 href="/settings/account"
                 data-route="settings"
+                aria-label="Settings"
                 aria-current={page === "settings" ? "page" : undefined}
               >
                 <span
