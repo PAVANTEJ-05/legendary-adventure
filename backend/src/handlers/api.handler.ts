@@ -19,7 +19,6 @@ import {
   deployedAudioRuntime,
   deployedDialogueEnabled,
   deployedPool,
-  deployedAudioServiceEnabled,
   deployedVoiceDesignEnabled,
   runtimeParameter,
 } from "../integrations/aws/runtime-settings.js";
@@ -114,25 +113,17 @@ const openPreviewDialogue: NonNullable<
 
 /**
  * Deployed (on Lambda, not the local stack): a new voice_design job needs the
- * config/voice-design-enabled flag, and a new sfx or bgm job its
- * config/sfx-enabled or config/bgm-enabled flag; an unreadable flag counts as
- * off. Locally the pricing rule's enabled flag alone decides, so this is
- * undefined there.
+ * config/voice-design-enabled flag; an unreadable flag counts as off. Locally
+ * the pricing rule's enabled flag alone decides, so this is undefined there.
  */
 export function deployedServiceGate(
   env: NodeJS.ProcessEnv = process.env,
   enabled: () => Promise<boolean> = () => deployedVoiceDesignEnabled(),
-  audioEnabled: (service: "sfx" | "bgm") => Promise<boolean> = (service) =>
-    deployedAudioServiceEnabled(service),
 ): Phase2Dependencies["serviceEnabled"] {
   if (!env.AWS_LAMBDA_FUNCTION_NAME || env.LOCAL_PHASE2 === "true")
     return undefined;
-  return async (service) => {
-    if (service === "voice_design") return enabled().catch(() => false);
-    if (service === "sfx" || service === "bgm")
-      return audioEnabled(service).catch(() => false);
-    return true;
-  };
+  return async (service) =>
+    service !== "voice_design" || (await enabled().catch(() => false));
 }
 
 const proxy = serverlessExpress({

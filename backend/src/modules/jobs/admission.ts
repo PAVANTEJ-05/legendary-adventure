@@ -148,8 +148,6 @@ export async function admitJob(
 type Quote = {
   estimated_credits: string;
   max_credits: string;
-  /** Reserved at admission when less than max_credits (sfx, bgm). */
-  reserve_credits?: string;
   pricing_version: number;
 };
 
@@ -201,8 +199,6 @@ export async function replayJob(
  * number in the database.
  */
 export const MAX_ACTIVE_JOBS_PER_ORG = 3;
-/** ACTIVE_JOB_LIMIT's message: the limit is shared by every service. */
-export const activeJobLimitMessage = `You can run up to ${MAX_ACTIVE_JOBS_PER_ORG} generations at a time. Wait for one to finish, then try again.`;
 
 // All job transitions affecting admission counts must also take the org lock.
 export async function requireAdmissionRoom(
@@ -219,7 +215,11 @@ export async function requireAdmissionRoom(
     )
   ).rows[0];
   if (active)
-    throw new ApiError(409, "ACTIVE_JOB_LIMIT", activeJobLimitMessage);
+    throw new ApiError(
+      409,
+      "ACTIVE_JOB_LIMIT",
+      "An active generation already exists",
+    );
   if (reconciling >= settings.MAX_RECONCILING_JOBS_PER_ORG)
     throw new ApiError(
       409,
@@ -230,7 +230,7 @@ export async function requireAdmissionRoom(
 
 export async function authorizeAdmission(
   db: PoolClient,
-  providerName: "mock" | "gemini" | "openrouter",
+  providerName: "mock" | "gemini",
   quote: Quote,
   authorization: string,
 ) {
@@ -240,24 +240,18 @@ export async function authorizeAdmission(
 
 async function requireProvider(
   db: PoolClient,
-  providerName: "mock" | "gemini" | "openrouter",
+  providerName: "mock" | "gemini",
 ) {
-  const provider =
+  const provider = await db.query<{ enabled: boolean }>(
     providerName === "mock"
-      ? await db.query<{ enabled: boolean }>(
-          "SELECT lock_mock_provider() AS enabled",
-        )
-      : await db.query<{ enabled: boolean }>(
-          "SELECT lock_generation_provider($1) AS enabled",
-          [providerName],
-        );
+      ? "SELECT lock_mock_provider() AS enabled"
+      : "SELECT lock_generation_provider('gemini') AS enabled",
+  );
   if (!provider.rows[0].enabled)
     throw new ApiError(
       503,
       "PROVIDER_UNAVAILABLE",
-      providerName === "openrouter"
-        ? "Sound effects and Music are temporarily unavailable. Try again in 15 minutes or contact your admin."
-        : "Generation is unavailable",
+      "Generation is unavailable",
     );
 }
 
@@ -320,7 +314,7 @@ export async function reserveAdmission(
         key,
         price.id,
         price.version,
-        quote.reserve_credits ?? quote.max_credits,
+        quote.max_credits,
         authorization,
         snapshot,
         settings.JOB_DISPATCH_DEADLINE_MINUTES,
@@ -344,7 +338,7 @@ export async function reserveAdmission(
       job_id,
       status: "ACCEPTED",
       settlement_status: "RESERVED",
-      reserved_credits: quote.reserve_credits ?? quote.max_credits,
+      reserved_credits: quote.max_credits,
     },
   };
 }

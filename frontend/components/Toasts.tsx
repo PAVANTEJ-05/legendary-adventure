@@ -14,7 +14,7 @@ export default function Toasts() {
           role={t.type === "error" ? "alert" : "status"}
         >
           <Icon
-            name={t.icon ?? (t.type === "error" ? "alert" : "check")}
+            name={t.type === "error" ? "alert" : "check"}
             className="t-icon"
           />
           <div>
@@ -35,16 +35,6 @@ export default function Toasts() {
               </>
             ) : null}
           </div>
-          {t.dismissible ? (
-            <button
-              type="button"
-              className="toast-close"
-              aria-label="Dismiss"
-              onClick={() => dismissToast(t.id)}
-            >
-              <Icon name="x" />
-            </button>
-          ) : null}
         </div>
       ))}
     </div>
