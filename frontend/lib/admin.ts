@@ -76,6 +76,26 @@ export function creditAmount(value: string) {
   return BigInt(value).toLocaleString();
 }
 
+/** What is left of a monthly cap after committed and held spend; never below 0. */
+export function budgetLeft(
+  limitMicroUsd: string,
+  committedMicroUsd: string,
+  reservedMicroUsd: string,
+) {
+  const left =
+    BigInt(limitMicroUsd) -
+    BigInt(committedMicroUsd) -
+    BigInt(reservedMicroUsd);
+  return (left > BigInt(0) ? left : BigInt(0)).toString();
+}
+
+/** A provider budget's heading: which services draw on it. */
+export function providerBudgetLabel(provider: string) {
+  return provider === "openrouter"
+    ? "Sound effects and Music · OpenRouter"
+    : provider;
+}
+
 export function dollarAmount(microUsd: string) {
   const amount = BigInt(microUsd);
   const scale = BigInt(1_000_000);

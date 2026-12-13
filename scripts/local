@@ -51,6 +51,9 @@ run() {
     LOCAL_DIALOGUE_PROVIDER="${LOCAL_DIALOGUE_PROVIDER:-mock}" \
     LOCAL_VOICE_DESIGN_WORKER_ENABLED="${LOCAL_VOICE_DESIGN_WORKER_ENABLED:-false}" \
     LOCAL_VOICE_DESIGN_PROVIDER="${LOCAL_VOICE_DESIGN_PROVIDER:-mock}" \
+    LOCAL_SFX_WORKER_ENABLED="${LOCAL_SFX_WORKER_ENABLED:-false}" \
+    LOCAL_BGM_WORKER_ENABLED="${LOCAL_BGM_WORKER_ENABLED:-false}" \
+    LOCAL_AUDIO_PROVIDER="${LOCAL_AUDIO_PROVIDER:-mock}" \
     NODE_EXTRA_CA_CERTS="$state/emulator-home/.aws/emulator/9297/ca.pem" \
     node backend/local/run.mjs "$@"
 }
@@ -80,6 +83,12 @@ case "${1:-}" in
   restart-api) pnpm --dir backend bundle:lambda; "${compose[@]}" up -d --wait --force-recreate api loopback ;;
   migrate) migrate ;;
   seed-pricing) seed_pricing ;;
+  seed-audio-pricing)
+    # SFX and Music prices plus 12 OpenRouter budget months (backend/scripts/sfx-music-pricing.sql).
+    usd="${2:-30}"
+    [[ "$usd" =~ ^[0-9]{1,6}(\.[0-9]{1,2})?$ ]] || { echo "Expected the monthly OpenRouter budget in USD"; exit 2; }
+    "${compose[@]}" exec -T postgres psql -X -v ON_ERROR_STOP=1 -v openrouter_budget_usd="$usd" \
+      -U film_local -d film_local < backend/scripts/sfx-music-pricing.sql ;;
   bootstrap-admin)
     (cd backend && env -i PATH="$PATH" HOME="$state" node --import tsx scripts/local-admin.ts "${2:-}") ;;
   seed-scenarios) (cd backend && env -i PATH="$PATH" HOME="$state" node --import tsx scripts/seed.ts) ;;
@@ -115,5 +124,5 @@ case "${1:-}" in
       -v "$PWD/backend/tests/lambda.test.mjs:/backend/tests/lambda.test.mjs:ro" \
       "${entry[@]}" public.ecr.aws/lambda/nodejs:26@sha256:30dc39f4f95bf1904eae2ab44ec68522960f1bc716116df0694223e498455866 "${command[@]}"
     ;;
-  *) echo "Usage: scripts/local {up|down|reset|restart-api|migrate|seed|seed-pricing|seed-dialogue|seed-scenarios|bootstrap-admin USER_ID|test|tick|poll|worker [--gemini]|test-arm64|gemini-on|gemini-off|gemini-queue PORT|poll-gemini PORT JOB_ID MAX_MICRO_USD}"; exit 2 ;;
+  *) echo "Usage: scripts/local {up|down|reset|restart-api|migrate|seed|seed-pricing|seed-audio-pricing [USD]|seed-dialogue|seed-scenarios|bootstrap-admin USER_ID|test|tick|poll|worker [--gemini]|test-arm64|gemini-on|gemini-off|gemini-queue PORT|poll-gemini PORT JOB_ID MAX_MICRO_USD}"; exit 2 ;;
 esac

@@ -264,6 +264,13 @@
   color: #20613d;
 }
 
+.budgetTitle {
+  margin: 1rem 0 0.5rem;
+  color: #625b72;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
 .metrics {
   margin: 0;
   grid-template-columns: repeat(4, minmax(0, 1fr));

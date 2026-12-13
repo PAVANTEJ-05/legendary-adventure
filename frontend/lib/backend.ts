@@ -58,11 +58,20 @@ const DESIGN_ERRORS: Record<string, string> = {
     "The base voice is not available. Choose another voice or remove it.",
 };
 
+/** Messages for sound effect and music requests. */
+const AUDIO_ERRORS: Record<string, string> = {
+  INVALID_REQUEST: "The request was not accepted. Check the description.",
+  MODEL_INPUT_LIMIT: "The description is too long. Shorten it and try again.",
+};
+
+type Service = "tts" | "voice_design" | "sfx" | "bgm";
+const AUDIO_SERVICES = ["sfx", "bgm"];
+
 /** The backend's error, renamed where the UI already has a code for the same situation. */
 function translateError(
   status: number,
   error: any = {},
-  service: "tts" | "voice_design" = "tts",
+  service: Service = "tts",
 ) {
   const {
     code = "UNKNOWN",
@@ -73,6 +82,11 @@ function translateError(
   if (service === "voice_design" && DESIGN_ERRORS[code])
     return Object.assign(
       new Fail(status, "VALIDATION_FAILED", DESIGN_ERRORS[code]),
+      { requestId },
+    );
+  if (AUDIO_SERVICES.includes(service) && AUDIO_ERRORS[code])
+    return Object.assign(
+      new Fail(status, "VALIDATION_FAILED", AUDIO_ERRORS[code]),
       { requestId },
     );
   switch (code) {
@@ -141,7 +155,7 @@ async function call(
     method?: string;
     body?: any;
     idempotent?: boolean;
-    service?: "tts" | "voice_design";
+    service?: Service;
   } = {},
 ) {
   const headers: Record<string, string> = {};
@@ -204,6 +218,7 @@ const jobView = (j: any, full = false) => ({
   created_at: j.created_at,
   finished_at: null,
   ...(j.variants != null ? { variants: j.variants } : {}), // voice_design jobs only
+  ...(j.held_output_ms != null ? { held_output_ms: j.held_output_ms } : {}), // sfx and bgm jobs only: the held length
   ...(full ? { input: null } : {}),
 });
 
@@ -211,15 +226,17 @@ const assetView = (a: any) => ({
   id: a.id,
   job_id: a.job_id,
   project_id: a.project_id,
-  service: "tts",
+  service: a.service ?? "tts", // the backend names the job's service (tts, sfx, bgm)
   title: a.title ?? null,
   summary: a.title ?? null,
   purge_after: a.purge_after,
-  voices: null,
+  voices: a.voices ?? null, // speech clips only: [{ speaker, voice_id }]
   duration_ms: Number(a.duration_ms) || 0,
   mime_type: "audio/wav",
   deletion_status: a.status,
   created_at: a.created_at,
+  overage_credits: a.overage_credits ?? null, // extra credits for a clip longer than its hold
+  held_output_ms: a.held_output_ms ?? null, // sfx and bgm only
 });
 
 /** v0 TTS input ({ speakers, turns }) to the backend's ({ text, voice_id, style }). */
@@ -317,8 +334,25 @@ export function voiceDesignRequest(body: any) {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// Sound effects and music (docs/plans/phase-8-sfx-music.md, API contract)
+
+/** The sound effect or music request the backend accepts: only the contract's fields. duration_seconds (the
+ *  length asked for) is sent only when there is one: left out, the model picks the length (Auto). The backend
+ *  checks its range. */
+export function audioGenerationRequest(body: any) {
+  const out: Record<string, any> = {
+    service: body?.service === "bgm" ? "bgm" : "sfx",
+    prompt: String(body?.prompt ?? ""),
+  };
+  if (body?.project_id) out.project_id = String(body.project_id);
+  if (body?.duration_seconds != null && body.duration_seconds !== "")
+    out.duration_seconds = Number(body.duration_seconds);
+  return out;
+}
+
 /** Local mode and the hosted workspace (dev preview, production): the fixed TTS catalog plus the services the
- *  backend's own catalog adds (voice design). The backend route may not exist yet; then the fixed catalog is all
+ *  backend's own catalog adds (voice design, sound effects, music). The backend route may not exist yet; then the fixed catalog is all
  *  there is. */
 async function orgCatalog(ctx: Ctx, base: string) {
   if (!LOCAL && !hostedDialogue()) return get(ctx, `${base}/catalog`);
@@ -516,6 +550,43 @@ async function route(
     }
   }
 
+  if (AUDIO_SERVICES.includes(body?.service) && method === "POST" && !id) {
+    const service = body.service as Service;
+    if (res === "estimates") {
+      const { data } = await call(ctx, `${base}/estimates`, {
+        method: "POST",
+        body: audioGenerationRequest(body),
+        service,
+      });
+      return {
+        estimated_credits: data.estimated_credits,
+        maximum_credits: data.max_credits,
+        estimated_output_ms: null,
+        credits_per_minute: data.credits_per_minute ?? null,
+        max_output_ms: data.max_output_ms ?? null,
+        provider_max_output_ms: data.provider_max_output_ms ?? null,
+      };
+    }
+    if (res === "jobs") {
+      const { data } = await call(ctx, `${base}/jobs`, {
+        method: "POST",
+        body: {
+          ...audioGenerationRequest(body),
+          max_authorized_credits: String(body.max_authorized_credits),
+        },
+        idempotent: true,
+        service,
+      });
+      return {
+        __status: 202,
+        job_id: data.job_id,
+        status: data.status,
+        reserved_credits: data.reserved_credits,
+        service: data.service ?? service,
+      };
+    }
+  }
+
   if (res === "estimates" && method === "POST") {
     const { data } = await call(ctx, `${base}/estimates`, {
       method: "POST",
@@ -546,10 +617,9 @@ async function route(
     };
   }
   if (res === "jobs" && !id && method === "GET") {
-    if (qs.get("status")) notSupported("Filtering jobs by status");
     const data = await get(
       ctx,
-      `${base}/jobs${query({ project_id: projectFilter(qs.get("project_id")), cursor: qs.get("cursor"), limit: limitOf(qs) })}`,
+      `${base}/jobs${query({ project_id: projectFilter(qs.get("project_id")), service: qs.get("service"), status: qs.get("status"), cursor: qs.get("cursor"), limit: limitOf(qs) })}`,
     );
     return {
       items: data.items.map((j: any) => jobView(j)),
@@ -588,7 +658,7 @@ async function route(
       if (qs.get("q")) notSupported("Searching clips");
       const data = await get(
         ctx,
-        `${base}/assets${query({ project_id: projectFilter(qs.get("project_id")), cursor: qs.get("cursor"), limit: limitOf(qs) })}`,
+        `${base}/assets${query({ project_id: projectFilter(qs.get("project_id")), service: qs.get("service"), cursor: qs.get("cursor"), limit: limitOf(qs) })}`,
       );
       return {
         items: data.items.map(assetView),

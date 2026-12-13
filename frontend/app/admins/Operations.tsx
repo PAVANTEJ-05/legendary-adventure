@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from "react";
 import {
+  budgetLeft,
   creditAmount,
   dollarAmount,
+  providerBudgetLabel,
   readOverview,
   type Overview,
 } from "@/lib/admin";
@@ -57,7 +59,8 @@ export default function Operations({ revision }: { revision: number }) {
     );
   }
 
-  const { spending, providers, prices, jobs, audit } = overview;
+  const { spending, provider_budgets, providers, prices, jobs, audit } =
+    overview;
   return (
     <section aria-labelledby="operations" className={styles.section}>
       <div className={styles.sectionTitle}>
@@ -69,6 +72,7 @@ export default function Operations({ revision }: { revision: number }) {
           Refresh failed. {error}
         </p>
       )}
+      <h3 className={styles.budgetTitle}>Speech and Voice Design · Gemini</h3>
       <dl className={styles.metrics}>
         <div>
           <dt>Committed spend</dt>
@@ -97,6 +101,59 @@ export default function Operations({ revision }: { revision: number }) {
           earlier months.
         </p>
       )}
+      {provider_budgets.map((budget) => (
+        <section
+          key={budget.provider}
+          aria-labelledby={`budget-${budget.provider}`}
+        >
+          <h3 id={`budget-${budget.provider}`} className={styles.budgetTitle}>
+            {providerBudgetLabel(budget.provider)}
+          </h3>
+          <dl className={styles.metrics}>
+            <div>
+              <dt>Committed spend</dt>
+              <dd>{dollarAmount(budget.committed_micro_usd)}</dd>
+            </div>
+            <div>
+              <dt>Reserved this month</dt>
+              <dd>{dollarAmount(budget.reserved_micro_usd)}</dd>
+            </div>
+            <div>
+              <dt>Monthly budget</dt>
+              <dd>
+                {budget.limit_micro_usd === null
+                  ? "None this month"
+                  : dollarAmount(budget.limit_micro_usd)}
+              </dd>
+            </div>
+            <div>
+              <dt>Left this month</dt>
+              <dd>
+                {budget.limit_micro_usd === null
+                  ? "—"
+                  : dollarAmount(
+                      budgetLeft(
+                        budget.limit_micro_usd,
+                        budget.committed_micro_usd,
+                        budget.reserved_micro_usd,
+                      ),
+                    )}
+              </dd>
+            </div>
+          </dl>
+          {budget.limit_micro_usd === null && (
+            <p className={styles.error}>
+              No budget for this month: new jobs on this provider are refused.
+            </p>
+          )}
+          {budget.earlier_reserved_micro_usd !== "0" && (
+            <p className={styles.muted}>
+              {dollarAmount(budget.earlier_reserved_micro_usd)} reserved from
+              earlier months.
+            </p>
+          )}
+        </section>
+      ))}
       <div className={styles.activity}>
         <section className={styles.panel} aria-labelledby="jobs">
           <h3 id="jobs">Recent jobs</h3>
@@ -110,7 +167,11 @@ export default function Operations({ revision }: { revision: number }) {
                         ? "Speech"
                         : job.service === "voice_design"
                           ? "Voice Design"
-                          : job.service}
+                          : job.service === "sfx"
+                            ? "Sound effect"
+                            : job.service === "bgm"
+                              ? "Music"
+                              : job.service}
                     </strong>{" "}
                     <span
                       className={

@@ -48,14 +48,14 @@ Film creators and production teams are illustrative target personas consistent w
 |---|---|---|---|---|
 | Text-to-Speech (TTS) | Script/dialogue, compatible voice, optional model-supported speaking instructions | Generated speech audio, e.g. narration, voice-over or character dialogue | Gemini Developer API / Google AI Studio | First mandatory vertical slice |
 | Voice Design | Textual description of a desired voice and any provider-required inputs | A reusable custom voice identity, with a preview if supported, that can be selected for compatible TTS | Gemini Developer API | Tentative initial release after TTS; feature-gated |
-| Sound Effects (SFX) | Description of an effect, e.g. footsteps or a door closing; duration/options if supported | Generated sound-effect audio for use in a film scene | OpenRouter | Later; model and quality validation required |
-| Background Music (BGM) | Description of mood, genre or scene; supported length/options | Generated music clip or track for background scoring | OpenRouter | Later; model validation required |
+| Sound Effects (SFX) | Description of an effect, e.g. footsteps or a door closing | Generated sound-effect audio for use in a film scene | OpenRouter (Seed Audio 1.5) | Production release, off until the operator's go-live steps |
+| Background Music (BGM) | Description of mood, genre or scene | Generated music clip or track for background scoring | OpenRouter (Seed Audio 1.5) | Production release, off until the operator's go-live steps |
 
 **TTS:** the primary initial feature. Users should be able to enter a script, select an enabled prebuilt voice and model, optionally provide supported delivery/style instructions, obtain a credit estimate, submit the generation, listen to the output and download it. Multi-speaker dialogue is a relevant film use case but must only be exposed where the selected model supports it and integration tests verify the request/output behavior. Languages, output formats, duration limits and controls come from the verified model catalog, not invented frontend options.
 
 **Voice Design:** a distinct service for describing and creating a custom voice, rather than merely selecting a built-in voice. The desired user experience is create, audition if supported, save, select for speech, and delete a voice. Provider voice IDs, ownership, compatible models and expiry must be tracked. Do not promise voice cloning, permanent provider-side voice storage, or unsupported preview features. Voice Design is tentative after the TTS MVP and must not block TTS if provider testing fails.
 
-**SFX and BGM:** future additions, not part of the initial backend implementation target. SFX serves scene-specific effects and ambience, while BGM serves musical scoring. Both should reuse the same estimator, credit system, job engine, provider abstraction, audio library and admin tooling. Do not display unsupported model controls or enable generation until exact endpoints, pricing, output rights and quality are validated.
+**SFX and BGM:** part of the production release (operator, 2026-12-12), built on OpenRouter Seed Audio 1.5 at 2200 credits per output minute. [Plan](docs/plans/phase-8-sfx-music.md) SFX serves scene-specific effects and ambience, while BGM serves musical scoring. Both should reuse the same estimator, credit system, job engine, provider abstraction, audio library and admin tooling. Do not display unsupported model controls or enable generation until exact endpoints, pricing, output rights and quality are validated.
 
 Examples above describe intended workflows, not claims that every provider/model currently supports those options. Section 12 defines the provider validation gates.
 
@@ -68,7 +68,7 @@ Examples above describe intended workflows, not claims that every provider/model
 | Workspace management | Personal workspace created on first authenticated access. Team workspaces, invitations and workspace switching are deferred; retain team-ready schema. |
 | TTS generation | Script editor/input, model/voice selection, supported options, estimate in credits, Generate, status and result player. |
 | Voice Design | Feature-gated description input, estimate and creation flow, reusable voice library and voice audition if supported. |
-| SFX and BGM pages | Later prompt-driven forms with provider-supported options and shared estimate/result workflow. |
+| SFX and BGM pages | Prompt-driven forms with provider-supported options and the shared estimate/result workflow. |
 | Generation history | Show submitted jobs, processing state, failures, estimates and final charges; recover status after reload/navigation. |
 | Projects and artifact library | Optional private projects and an organization-wide cursor-paginated audio library. One original WAV per successful TTS job with editable title and retained generation settings. Archive projects and recycle projects or assets. No default project, folders, moves or version chains. |
 | Credits and usage | Display available/reserved balance, grants, generation reservations, actual charges and releases. No checkout or subscription screen in MVP. |
@@ -95,7 +95,7 @@ Illustrative use case: a filmmaker needs dialogue for a scene. The creator opens
 
 - Generation is credit-based, not an unlimited free service. Each organization's available credits are distinct from platform provider balances and actual monetary costs.
 - Administrators manually grant credits for now. No customer payment integration, top-up checkout or subscriptions in MVP. Commercial pricing/credit denomination and margin remain open decisions.
-- Initial implementation target: infrastructure and backend foundation, including a tested mock end-to-end generation pipeline. Next: Gemini TTS vertical slice and its frontend/admin experience. Voice Design follows a working TTS MVP and is tentative, subject to provider validation; it is not a launch blocker. SFX and BGM are later releases.
+- Initial implementation target: infrastructure and backend foundation, including a tested mock end-to-end generation pipeline. Next: Gemini TTS vertical slice and its frontend/admin experience. Voice Design follows a working TTS MVP. SFX and BGM join the production release (operator, 2026-12-12); each service is enabled separately.
 - No self-hosted models, training, image/video generation, full film editor, timeline/mixing/rendering, marketplace or unrelated AI tools in current scope. Extend the architecture to other media types later only when explicitly required.
 - The platform must remain a single coherent user experience regardless of underlying providers; all enabled services share the same authentication, organizations, credits, estimation, asynchronous jobs, assets and administration.
 - Provider features, data handling and commercial output rights must be validated before public production generation. Do not market unverified capabilities or claim that Sydney infrastructure guarantees provider data residency.
@@ -106,7 +106,7 @@ Illustrative use case: a filmmaker needs dialogue for a scene. The creator opens
 |---|---|
 | Product | Business-oriented AI film audio asset generation platform; future media extensibility |
 | Launch | Public registration; manual administrator credit grants gate generation; initial 1–2 users |
-| Release order | TTS first; Voice Design only after TTS works and provider validation; SFX/BGM later |
+| Release order | TTS first; Voice Design after TTS; SFX/BGM in the production release behind per-service flags |
 | Ownership | Personal organizations only in MVP; team-ready users/organizations/memberships schema; no team UI/invites |
 | Repository | One Git repo; independent `frontend/`, `backend/`, root `infra/` and `docs/` |
 | Frontend | Next.js + TypeScript, Vercel (commercial Pro) |
@@ -136,7 +136,7 @@ Node.js 26 ARM64, Express 5, independent pnpm packages, Zod, Vitest, 1 active ge
 - Credit denomination, multiplier, rounding, pricing buffer, approved monthly AI budget and verified model limits. No live generation until configured and approved.
 - Exact provider endpoints/models, usage fields, rate limits, data processing/output rights, output recovery, voice quotas and expiry. Unknown provider expense is not assumed zero.
 - Confirm configurable dispatch and reconciliation deadlines (30/15 minutes proposed), financial retention, privacy/deletion and backup policies before external launch.
-- Team roles, invitation UX, payments, SFX/BGM, cancellation, automatic provider retry/fallback, general-purpose outbox and additional media types are later decisions, not MVP blockers.
+- Team roles, invitation UX, payments, cancellation, automatic provider retry/fallback, general-purpose outbox and additional media types are later decisions, not MVP blockers.
 
 ## 3. Architecture
 
@@ -567,9 +567,9 @@ Use Google Gen AI SDK (`@google/genai`) or documented REST API when SDK lacks fu
 
 Design a reusable custom voice from text description, store org-owned provider voice ID and optional verified preview metadata separately from the TTS artifact library, then select it for compatible TTS. Current Google docs expose a Voices endpoint and describe compatible 3.8 TTS models. Keep feature disabled until verifying creation, preview, TTS reuse, list/delete, usage billing, expiry and quota behavior. Earlier handoff cited 200 stored voices per project and one-year expiry; recheck current exact quota, billing and retention before implementation. Persist org ownership, provider ID, compatible model, expiry and lifecycle; never let one org access another org's voice. Voice creation can be billable and must target an explicit ACTIVE project and follow the same applicable reservation/attempt rules. Future voice-specific file/storage behavior must be validated before enabling; reusable voice identities are not audio artifacts. Recover known created resources without creating duplicate voices; handle resource creation without audio preview. Do not add voice cloning/replication unless explicitly scoped and consent/legal controls established.
 
-### OpenRouter music and SFX (later)
+### OpenRouter music and SFX
 
-Prior research considered Lyria music and Seed Audio SFX candidates. These are not confirmed implementation models. Verify dedicated endpoints, model IDs, account availability, output format/duration, pricing, commercial rights, sound-effect quality and request idempotency. OpenRouter has a generation metadata lookup for known IDs; it does not imply output recovery or idempotent re-submission for every endpoint. Treat as unknown until tested. Include credit purchase fee where applicable in internal provider expense and versioned estimates. Use same job engine, not independent billing logic. No alternate provider unless selected capability fails and team approves.
+Selected model (operator, 2026-12-12): `bytedance-seed/seed-audio-1-5` through `POST /api/v1/audio/speech` and the `@openrouter/sdk` client, for both SFX and BGM. [Plan](docs/plans/phase-8-sfx-music.md). Before go-live, verify dedicated endpoints, model IDs, account availability, output format/duration, pricing, commercial rights, sound-effect quality and request idempotency. OpenRouter has a generation metadata lookup for known IDs; it does not imply output recovery or idempotent re-submission for every endpoint. Treat as unknown until tested. Include credit purchase fee where applicable in internal provider expense and versioned estimates. Use same job engine, not independent billing logic. No alternate provider unless selected capability fails and team approves.
 
 ## 13. Asset storage and deletion
 
@@ -729,7 +729,7 @@ Definition of done: implemented code (not only files/stubs), migrations, tests p
 
 ## 18. Living implementation checklist
 
-The original planning baseline had all boxes unchecked. Current completion evidence is recorded in §20 and SESSION_LOG.md. Check only the specific items completed and verified. Start with Phase 0, then Phase 1 and subsequent backend foundation; stop before implementing full frontend until foundation accepted. A phase is complete only when its gate passes; dependencies and team review may change order. Voice Design is tentative; SFX/BGM later.
+The original planning baseline had all boxes unchecked. Current completion evidence is recorded in §20 and SESSION_LOG.md. Check only the specific items completed and verified. Start with Phase 0, then Phase 1 and subsequent backend foundation; stop before implementing full frontend until foundation accepted. A phase is complete only when its gate passes; dependencies and team review may change order. SFX/BGM are in the production release (Phase 8).
 
 ### Phase 0 — Repository and local foundations
 
@@ -859,7 +859,7 @@ The staged Cognito email/password and read-only workspace milestone passed local
 
 **Gate:** team approves production readiness; public signup does not imply credits or uncapped generation.
 
-### Phase 8 — Later SFX and BGM (not MVP)
+### Phase 8 — SFX and BGM (production release)
 
 - [ ] OpenRouter SFX spike; validate actual dedicated output/quality, rate, rights, endpoints and cost.
 - [ ] OpenRouter BGM spike; validate model duration, pricing and availability.

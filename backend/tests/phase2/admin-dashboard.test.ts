@@ -117,10 +117,36 @@ test("admin directory, grant replay, account access, and operations use the rest
       .expect(200);
     expect(suspended.body.items[0].user_active).toBe(false);
 
+    // OpenRouter (Sound effects and Music) spend is held in provider_budgets:
+    // last month still holds $0.05, this month has a $30 cap.
+    const empty = adminOverviewResponse.parse(
+      (await admin.get("/v1/admin/overview").expect(200)).body,
+    );
+    expect(empty.provider_budgets).toEqual([]);
+    await owner.query(
+      `INSERT INTO provider_budgets(provider,month,limit_micro_usd,committed_micro_usd,reserved_micro_usd)
+       SELECT 'openrouter', m - interval '1 month', 30000000, 900000, 50000 FROM
+         (SELECT date_trunc('month',statement_timestamp() AT TIME ZONE 'UTC')::date AS m) x
+       UNION ALL
+       SELECT 'openrouter', m, 30000000, 1250000, 160000 FROM
+         (SELECT date_trunc('month',statement_timestamp() AT TIME ZONE 'UTC')::date AS m) y`,
+    );
+
     const overview = await admin.get("/v1/admin/overview").expect(200);
     expect(overview.headers["cache-control"]).toBe("private, no-store");
     const snapshot = adminOverviewResponse.parse(overview.body);
     expect(snapshot.spending.limit_micro_usd).toBeNull();
+    expect(snapshot.provider_budgets).toEqual([
+      {
+        provider: "openrouter",
+        limit_micro_usd: "30000000",
+        committed_micro_usd: "1250000",
+        reserved_micro_usd: "160000",
+        earlier_reserved_micro_usd: "50000",
+      },
+    ]);
+    // Platform (Gemini) spend is unchanged by the OpenRouter rows.
+    expect(snapshot.spending.committed_micro_usd).toBe("0");
     expect(snapshot.audit.map((entry) => entry.action)).toEqual([
       "USER_SUSPEND",
       "CREDIT_GRANT",

@@ -7,6 +7,7 @@ import {
   deployedVoiceProvider,
   localMockVoiceDesign,
   localVoiceProvider,
+  voiceDesignItems,
 } from "../../../src/handlers/worker.handler.js";
 import { sendDeployedGeneration } from "../../../src/integrations/aws/local-generation-queue.js";
 import type { VoiceProvider } from "../../../src/integrations/gemini/voices.js";
@@ -64,7 +65,7 @@ function handlerWith(
       undefined,
       () => tts,
       { run: dialogueRun, send: vi.fn() },
-      voice,
+      voiceDesignItems(voice),
     ),
   };
 }

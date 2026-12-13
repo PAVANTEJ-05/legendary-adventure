@@ -149,6 +149,8 @@ test("with no prices every service is disabled", async () => {
     services: [
       { service: "tts", enabled: false, models: [] },
       { service: "voice_design", enabled: false, models: [] },
+      { service: "sfx", enabled: false, models: [] },
+      { service: "bgm", enabled: false, models: [] },
     ],
   });
 });

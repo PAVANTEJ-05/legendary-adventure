@@ -9,7 +9,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { api, errorText } from "@/lib/api";
 import { useOn } from "@/lib/bus";
-import { isEnabled } from "@/lib/catalog";
+import { AUDIO_PAGES, audioLimits, clipOverageText } from "@/lib/audio";
+import { getModels, isEnabled } from "@/lib/catalog";
 import { canEditLibrary, SUPPORTS } from "@/lib/config";
 import { debounce, fmtSeconds, fullTime, relTime } from "@/lib/format";
 import { orgPath } from "@/lib/org";
@@ -28,7 +29,7 @@ import {
   setCurrentProject,
 } from "@/lib/projects";
 import { store } from "@/lib/store";
-import { describeVoices } from "@/lib/voices";
+import { describeVoices, loadDesigned, loadLibrary } from "@/lib/voices";
 import Player from "../Player";
 import ClipActionsMenu from "../ClipActionsMenu";
 import Mp3DownloadButton from "../Mp3DownloadButton";
@@ -38,6 +39,10 @@ import { FadedText, Icon, Menu, NOT_YET, type MenuItem } from "../ui";
 
 const PAGE = 24;
 const SAMPLES_KEY = "clipsShowSamples";
+const AUDIO_TAGS: Record<string, string> = {
+  sfx: "Sound effect",
+  bgm: "Music",
+};
 
 // What the clip list shows: nothing yet, the clips of the last load, or an error.
 // project and q are the ones the list was loaded with.
@@ -81,7 +86,7 @@ export default function ClipsPage({
     const mine = ++request.current;
     const current = projectRef.current;
     const qs = new URLSearchParams({ limit: String(PAGE) });
-    if (!showSamples()) qs.set("service", "tts");
+    if (!showSamples()) qs.set("service", "tts,sfx,bgm");
     if (current) qs.set("project_id", current);
     const q = qRef.current?.value.trim() || "";
     if (q) qs.set("q", q);
@@ -127,6 +132,9 @@ export default function ClipsPage({
     setSamples(samplesRef.current);
     refresh();
     loadProjects().catch(() => {});
+    // Speech cards name their voices: designed voices by name, library voices by their spelling.
+    loadDesigned().catch(() => {});
+    loadLibrary().catch(() => {});
   }
 
   // showClips(params): on every visit and whenever the query changes.
@@ -138,6 +146,7 @@ export default function ClipsPage({
   }, [active, query]);
 
   useOn("projects", rerender);
+  useOn("voices", rerender);
   useOn("clips-moved", () => {
     if (visible.current && !recycle) refresh();
   });
@@ -233,16 +242,29 @@ export default function ClipsPage({
     const live = c.deletion_status === "ACTIVE";
     const [tagClass, tagText] = isDesign
       ? ["designed", "Voice sample"]
-      : isDialogue
-        ? ["kind-tts", "Dialogue"]
-        : ["kind-tts", "Speech"];
+      : AUDIO_TAGS[c.service]
+        ? ["kind-tts", AUDIO_TAGS[c.service]]
+        : isDialogue
+          ? ["kind-tts", "Dialogue"]
+          : ["kind-tts", "Speech"];
     const file = `adcuesta-${isDesign ? "sample" : "take"}-${c.id.slice(0, 8)}`;
     const inProject = c.project_id && projectName(c.project_id);
+    // A Sound effect or Music clip charged extra for its length: the clip's own held length (held_output_ms),
+    // the catalog's only when the clip has none.
+    const overage = AUDIO_TAGS[c.service]
+      ? clipOverageText(
+          c,
+          audioLimits(
+            getModels(c.service)[0],
+            c.service === "bgm" ? AUDIO_PAGES.music : AUDIO_PAGES.sfx,
+          )?.maxOutputMs,
+        )
+      : null;
     return (
       <article key={c.id} className={`clip ${live ? "" : "is-deleting"}`}>
         <div className="take-meta">
           <span className={`pill ${tagClass}`}>{tagText}</span>
-          {c.voices ? (
+          {AUDIO_TAGS[c.service] ? null : c.voices?.length ? (
             <strong title={describeVoices(c.voices)}>
               {describeVoices(c.voices)}
             </strong>
@@ -274,6 +296,7 @@ export default function ClipsPage({
             className="take-text"
           />
         ) : null}
+        {overage ? <p className="hint clip-overage">{overage}</p> : null}
         <div className="take-actions">
           <span className="facts">
             {fmtSeconds(c.duration_ms / 1000)}

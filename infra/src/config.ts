@@ -65,6 +65,32 @@ const configSchema = z
       .enum(["true", "false"])
       .default("false")
       .transform((value) => value === "true"),
+    // The Worker routes sfx and bgm jobs only with these on; new jobs also
+    // need the config/sfx-enabled and config/bgm-enabled runtime flags.
+    sfxWorker: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+    bgmWorker: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+    // One Sound effects call. Sound effects finish in seconds.
+    openRouterAudioTimeoutMs: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .lt(130000)
+      .default(110000),
+    // One Music call. With the 15 s kept after it (cost lookup, upload), the
+    // 10 s run margin and 15 s for the run to start, it must fit the 240 s
+    // Worker: at most 200 s. Longer, and every Music job would be deferred.
+    openRouterMusicTimeoutMs: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .max(200000)
+      .default(180000),
     productionAudio: z
       .enum(["true", "false"])
       .default("false")
@@ -171,6 +197,10 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     maintenanceSmoke: env.FILM_ASSETS_MAINTENANCE_SMOKE,
     phase4DevPreview: env.FILM_ASSETS_PHASE4_DEV_PREVIEW,
     voiceDesignWorker: env.FILM_ASSETS_VOICE_DESIGN_WORKER_ENABLED,
+    sfxWorker: env.FILM_ASSETS_SFX_WORKER_ENABLED,
+    bgmWorker: env.FILM_ASSETS_BGM_WORKER_ENABLED,
+    openRouterAudioTimeoutMs: env.FILM_ASSETS_OPENROUTER_AUDIO_TIMEOUT_MS,
+    openRouterMusicTimeoutMs: env.FILM_ASSETS_OPENROUTER_MUSIC_TIMEOUT_MS,
     productionAudio: env.FILM_ASSETS_PRODUCTION_AUDIO,
     workerMemoryMb: env.FILM_ASSETS_WORKER_MEMORY_MB,
     workerReservedConcurrency: env.FILM_ASSETS_WORKER_RESERVED_CONCURRENCY,

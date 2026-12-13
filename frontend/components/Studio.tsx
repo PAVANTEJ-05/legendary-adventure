@@ -30,6 +30,7 @@ import {
   clearMe,
 } from "@/lib/org";
 import { loadCatalog, isEnabled } from "@/lib/catalog";
+import { AUDIO_PAGES } from "@/lib/audio";
 import { stopAll } from "@/lib/player";
 import { stopAllWatchers } from "@/lib/jobs";
 import { loadProjects, resetProjects, getTotalClips } from "@/lib/projects";
@@ -40,9 +41,11 @@ import { Icon } from "./ui";
 import Toasts from "./Toasts";
 import SystemDialogs from "./SystemDialogs";
 import CreditsBadge from "./CreditsBadge";
+import NotificationsBell from "./NotificationsBell";
 import VoicePicker from "./VoicePicker";
 import SpeakPage from "./pages/SpeakPage";
 import DesignPage from "./pages/DesignPage";
+import AudioPage from "./pages/AudioPage";
 import VoicesPage from "./pages/VoicesPage";
 import ClipsPage from "./pages/ClipsPage";
 import SettingsPage from "./pages/SettingsPage";
@@ -64,6 +67,8 @@ const SETTINGS_TABS: Record<string, string> = {
 const SERVICE_OF: Record<string, string> = {
   speak: "tts",
   design: "voice_design",
+  sfx: AUDIO_PAGES.sfx.service,
+  music: AUDIO_PAGES.music.service, // "bgm", the backend's name for music
 };
 
 function parsePath(pathname: string) {
@@ -365,7 +370,7 @@ export default function Studio() {
       {extra}
     </Link>
   );
-  // Sound effects and Music have no forms yet, so they stay "Soon" whatever the catalog says.
+  // A service the catalog does not enable is marked "Soon".
   const soon = (route: string) =>
     !SERVICE_OF[route] || serviceOff(route) ? (
       <span className="soon">Soon</span>
@@ -488,6 +493,7 @@ export default function Studio() {
 
           <main className="main" id="main" tabIndex={-1}>
             <div className="topbar">
+              <NotificationsBell />
               <CreditsBadge />
             </div>
 
@@ -495,61 +501,8 @@ export default function Studio() {
             <DesignPage active={visible("design")} />
             <VoicesPage active={visible("voices")} params={params} />
 
-            <section
-              className="page"
-              id="page-sfx"
-              data-page="sfx"
-              hidden={!visible("sfx")}
-            >
-              <header className="page-head">
-                <div>
-                  <h1>Sound effects</h1>
-                  <p>
-                    Describe a sound and get a clip back: footsteps on gravel, a
-                    door creaking open, rain on a tin roof.
-                  </p>
-                </div>
-              </header>
-              <div className="panel soon-panel">
-                <Icon name="sfx" className="soon-icon" />
-                <strong>Sound effects aren&apos;t available yet</strong>
-                <p>
-                  When they are, clips you make here will be saved to Audio
-                  clips with your speech takes.
-                </p>
-                <Link className="btn" href="/speak">
-                  Go to Speak
-                </Link>
-              </div>
-            </section>
-
-            <section
-              className="page"
-              id="page-music"
-              data-page="music"
-              hidden={!visible("music")}
-            >
-              <header className="page-head">
-                <div>
-                  <h1>Music</h1>
-                  <p>
-                    Describe a mood, genre and tempo to get a backing track or a
-                    sting for your scene.
-                  </p>
-                </div>
-              </header>
-              <div className="panel soon-panel">
-                <Icon name="music" className="soon-icon" />
-                <strong>Music isn&apos;t available yet</strong>
-                <p>
-                  When it is, tracks you make here will be saved to Audio clips
-                  with your speech takes.
-                </p>
-                <Link className="btn" href="/speak">
-                  Go to Speak
-                </Link>
-              </div>
-            </section>
+            <AudioPage kind="sfx" active={visible("sfx")} />
+            <AudioPage kind="music" active={visible("music")} />
 
             <ClipsPage active={visible("clips")} params={params} />
             <SettingsPage active={visible("settings")} tab={tab} />
@@ -569,7 +522,10 @@ export default function Studio() {
                 </div>
               </header>
               <div className="panel soon-panel">
-                <Icon name="speak" className="soon-icon" />
+                <Icon
+                  name={SERVICE_OF[page] ? page : "speak"}
+                  className="soon-icon"
+                />
                 <strong>This isn&apos;t available yet</strong>
                 <p>
                   It will appear here as soon as it&apos;s switched on for your

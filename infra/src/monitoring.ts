@@ -128,7 +128,7 @@ export function configureMonitoring(
       }),
     );
   }
-  // Voice design events are structured Worker log lines, e.g.
+  // Voice design and audio generation events are structured Worker log lines, e.g.
   // console.log(JSON.stringify({ event: "voice_purge_failed", ... })).
   // A stage namespace keeps dev and prod apart without a log dimension.
   for (const [metricName, event, threshold, period] of [
@@ -137,6 +137,8 @@ export function configureMonitoring(
     ["VoiceKeepaliveFailed", "voice_keepalive_failed", 1, 15],
     // An untracked designed voice still holds a provider slot; the operator decides.
     ["VoiceOrphanFound", "voice_orphan_found", 1, 60],
+    // Failed OpenRouter calls for Sound effects and Music.
+    ["AudioGenerationCallFailed", "audio_generation_call_failed", 3, 15],
   ] as const) {
     const filter = new logs.MetricFilter(stack, `${metricName}Filter`, {
       logGroup: worker.logGroup,

@@ -2,7 +2,7 @@
 
 ## Mission and authority
 
-Build a credit-based AI media asset workspace for filmmaking businesses and creators. MVP: personal organizations, optional private projects, Gemini TTS, original WAV, manual credit grants. Keep team-ready ownership and provider abstractions; defer team features, Voice Design until validated after TTS, OpenRouter SFX/BGM, payments and non-audio services.
+Build a credit-based AI media asset workspace for filmmaking businesses and creators. MVP: personal organizations, optional private projects, Gemini TTS, original WAV, manual credit grants. Keep team-ready ownership and provider abstractions; Voice Design (Gemini) and OpenRouter SFX/BGM (Seed Audio 1.5) are part of the production release behind per-service flags (operator, 2026-12-12); defer team features, payments and non-audio services.
 
 `PROJECT_CONTEXT.md` is the authoritative product and technical specification. Read it in full at the start of a new implementation session, especially §3.1 (approved project/artifact contract), §18–19 (checklists), §20 (progress). It is intentionally not pasted into this file. Earlier PDFs and handoff documents predate §3.1 and must not override it. `RULES.md` describes implementation safeguards, `PLANS.md` describes how to plan work, `SESSION_LOG.md` records detailed evidence, and `PROMPT.md` provides reusable task entry points. Read the relevant rules and current plan before editing. If instructions or observed code conflict with approved requirements, report the discrepancy and resolve it explicitly; do not silently rewrite the architecture. User-approved changes must be reflected in the specification and, when material, an ADR.
 

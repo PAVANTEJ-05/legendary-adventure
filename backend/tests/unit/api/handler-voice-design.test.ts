@@ -87,4 +87,23 @@ describe("deployedServiceGate", () => {
     // Other services are not gated by this flag.
     await expect(off("tts")).resolves.toBe(true);
   });
+
+  it("on Lambda follows config/sfx-enabled and config/bgm-enabled for sfx and bgm", async () => {
+    const { mod } = await loadHandler(E_LOCAL);
+    const env = { AWS_LAMBDA_FUNCTION_NAME: "film-assets-dev-api" };
+    const audio = vi.fn(async (service: string) => service === "sfx");
+    const gate = mod.deployedServiceGate(env, async () => false, audio)!;
+    await expect(gate("sfx")).resolves.toBe(true);
+    await expect(gate("bgm")).resolves.toBe(false);
+    await expect(gate("voice_design")).resolves.toBe(false);
+    await expect(gate("tts")).resolves.toBe(true);
+    const broken = mod.deployedServiceGate(
+      env,
+      async () => true,
+      async () => {
+        throw new Error("SSM down");
+      },
+    )!;
+    await expect(broken("sfx")).resolves.toBe(false);
+  });
 });

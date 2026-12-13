@@ -126,6 +126,37 @@ test("VI-02 a body one byte over the limit is refused with 413 INVALID_REQUEST",
   expectErrorShape(res, "INVALID_REQUEST");
 });
 
+test("VI-02b estimates and jobs take bodies up to 128 KB (10 000-character Music prompts); other routes keep 16 KB", async () => {
+  const { call } = await loadApiHandler();
+  const LARGE = 128 * 1024;
+  for (const route of ["estimates", "jobs"]) {
+    const path = `/v1/orgs/${ORG}/${route}`;
+    // Past the parser: an unauthenticated caller is refused, not the body.
+    const fits = await call({
+      method: "POST",
+      path,
+      claims: null,
+      ...jsonBody(padTo('{ "service": "bgm" }', LARGE)),
+    });
+    expect(fits.status, route).toBe(401);
+    const over = await call({
+      method: "POST",
+      path,
+      claims: null,
+      ...jsonBody(padTo('{ "service": "bgm" }', LARGE + 1)),
+    });
+    expect(over.status, route).toBe(413);
+    expectErrorShape(over, "INVALID_REQUEST");
+  }
+  const projects = await call({
+    method: "POST",
+    path: `/v1/orgs/${ORG}/projects`,
+    claims: null,
+    ...jsonBody(padTo('{ "name": "Teaser" }', LIMIT + 1)),
+  });
+  expect(projects.status).toBe(413);
+});
+
 test("VI-04 broken JSON is refused with 400 INVALID_REQUEST", async () => {
   const { call } = await loadApiHandler();
 
@@ -303,13 +334,20 @@ test("VI-42 listQuery rejects a project_id that is neither a UUID nor unfiled", 
 
 test("VI-45 listQuery ignores unknown query values", () => {
   const result = listQuery.safeParse({
-    status: "ACTIVE",
     page: "2",
     foo: "bar",
   });
 
   expect(result.success).toBe(true);
   expect(result.data?.limit).toBe(30);
+});
+
+test("VI-45b listQuery accepts job statuses only, comma-separated", () => {
+  expect(listQuery.safeParse({ status: "ACCEPTED,PROCESSING" }).success).toBe(
+    true,
+  );
+  for (const status of ["ACTIVE", "accepted", "ACCEPTED,", ""])
+    expect(listQuery.safeParse({ status }).success, status).toBe(false);
 });
 
 test("VI-49 idempotencyKey accepts each allowed character class alone at length 1", () => {

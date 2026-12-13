@@ -3,6 +3,11 @@ import test from "node:test";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { createApp } from "./app.js";
 import { readConfig, region } from "./config.js";
+import {
+  audioLeaseSeconds,
+  queueVisibilitySeconds,
+  workerTimeoutSeconds,
+} from "./platform-stack.js";
 
 const { stack } = createApp(readConfig({}));
 const template = Template.fromStack(stack);
@@ -23,7 +28,7 @@ test("Sydney has exactly two ARM64 Node 26 functions outside a VPC, with spendin
   }
   for (const [name, seconds, memory] of [
     ["api", 20, 256],
-    ["worker", 150, 1024],
+    ["worker", 240, 1024],
   ]) {
     template.hasResourceProperties("AWS::Lambda::Function", {
       FunctionName: `film-assets-dev-${name}`,
@@ -586,7 +591,7 @@ test("voice previews are writable by the Worker and signable by the API on both 
   );
 });
 
-test("voice design failures, purges and keep-alives alarm to SNS from Worker log events", () => {
+test("voice design and audio generation failures alarm to SNS from Worker log events", () => {
   const worker = template.getResourceId("AWS::Lambda::Function", {
     Properties: { FunctionName: "film-assets-dev-worker" },
   });
@@ -595,12 +600,13 @@ test("voice design failures, purges and keep-alives alarm to SNS from Worker log
   const alerts = template.getResourceId("AWS::SNS::Topic", {
     Properties: { TopicName: "film-assets-dev-alerts" },
   });
-  template.resourceCountIs("AWS::Logs::MetricFilter", 4);
+  template.resourceCountIs("AWS::Logs::MetricFilter", 5);
   for (const [metric, event, threshold, period] of [
     ["VoiceDesignCallFailed", "voice_design_call_failed", 3, 900],
     ["VoicePurgeFailed", "voice_purge_failed", 2, 3600],
     ["VoiceKeepaliveFailed", "voice_keepalive_failed", 1, 900],
     ["VoiceOrphanFound", "voice_orphan_found", 1, 3600],
+    ["AudioGenerationCallFailed", "audio_generation_call_failed", 3, 900],
   ] as const) {
     template.hasResourceProperties("AWS::Logs::MetricFilter", {
       LogGroupName: { Ref: workerGroup },
@@ -676,6 +682,113 @@ test("the Worker routes voice design jobs only when the config opts in", () => {
   assert.throws(() =>
     readConfig({ FILM_ASSETS_VOICE_DESIGN_WORKER_ENABLED: "yes" }),
   );
+});
+
+test("sound effects and music have default-off flags that only the API and Worker read", () => {
+  const readersOf = (resource: string) =>
+    Object.values(template.findResources("AWS::IAM::Policy"))
+      .filter((policy) =>
+        JSON.stringify(policy.Properties.PolicyDocument).includes(resource),
+      )
+      .flatMap((policy) => policy.Properties.Roles as { Ref: string }[])
+      .map(({ Ref }) => Ref.replace(/[0-9A-F]{8}$/, ""))
+      .sort();
+  for (const service of ["sfx", "bgm"]) {
+    const name = `/film-assets/dev/config/${service}-enabled`;
+    template.hasResourceProperties("AWS::SSM::Parameter", {
+      Name: name,
+      Type: "String",
+      Value: "false",
+    });
+    const flag = template.getResourceId("AWS::SSM::Parameter", {
+      Properties: { Name: name },
+    });
+    assert.deepEqual(readersOf(`"Ref":"${flag}"`), ["ApiRole", "WorkerRole"]);
+  }
+  assert.deepEqual(readersOf("/secrets/openrouter-api-key"), ["WorkerRole"]);
+});
+
+test("the Worker routes sound effects and music jobs only when the config opts in", () => {
+  const variables = (t: Template, name: string) =>
+    Object.values(t.findResources("AWS::Lambda::Function")).find(
+      (fn) => fn.Properties.FunctionName === `film-assets-dev-${name}`,
+    )?.Properties.Environment.Variables;
+  const worker = variables(template, "worker");
+  const api = variables(template, "api");
+  assert.equal(worker.SFX_WORKER_ENABLED, "false");
+  assert.equal(worker.BGM_WORKER_ENABLED, "false");
+  assert.equal(worker.OPENROUTER_AUDIO_TIMEOUT_MS, "110000");
+  assert.equal(worker.OPENROUTER_MUSIC_TIMEOUT_MS, "180000");
+  assert.equal(worker.AUDIO_LEASE_SECONDS, "300");
+  assert.equal(worker.OPENROUTER_API_KEY, undefined);
+  for (const key of [
+    "SFX_WORKER_ENABLED",
+    "BGM_WORKER_ENABLED",
+    "OPENROUTER_AUDIO_TIMEOUT_MS",
+    "OPENROUTER_MUSIC_TIMEOUT_MS",
+    "AUDIO_LEASE_SECONDS",
+  ]) {
+    assert.equal(api[key], undefined);
+  }
+  const defaults = readConfig({});
+  assert.equal(defaults.sfxWorker, false);
+  assert.equal(defaults.bgmWorker, false);
+  assert.equal(defaults.openRouterAudioTimeoutMs, 110000);
+  const on = readConfig({
+    FILM_ASSETS_SFX_WORKER_ENABLED: "true",
+    FILM_ASSETS_BGM_WORKER_ENABLED: "true",
+    FILM_ASSETS_OPENROUTER_AUDIO_TIMEOUT_MS: "90000",
+  });
+  assert.equal(on.sfxWorker, true);
+  assert.equal(on.bgmWorker, true);
+  const onWorker = variables(Template.fromStack(createApp(on).stack), "worker");
+  assert.equal(onWorker.SFX_WORKER_ENABLED, "true");
+  assert.equal(onWorker.BGM_WORKER_ENABLED, "true");
+  assert.equal(onWorker.OPENROUTER_AUDIO_TIMEOUT_MS, "90000");
+  const sfxOnly = readConfig({ FILM_ASSETS_SFX_WORKER_ENABLED: "true" });
+  assert.equal(sfxOnly.sfxWorker, true);
+  assert.equal(sfxOnly.bgmWorker, false);
+  for (const env of [
+    { FILM_ASSETS_SFX_WORKER_ENABLED: "yes" },
+    { FILM_ASSETS_BGM_WORKER_ENABLED: "1" },
+    { FILM_ASSETS_OPENROUTER_AUDIO_TIMEOUT_MS: "130000" },
+    { FILM_ASSETS_OPENROUTER_AUDIO_TIMEOUT_MS: "abc" },
+    // A Music call plus 40 s (start, cost lookup and upload, margin) must fit
+    // the 240 s Worker, or every Music job would be deferred.
+    { FILM_ASSETS_OPENROUTER_MUSIC_TIMEOUT_MS: "200001" },
+    { FILM_ASSETS_OPENROUTER_MUSIC_TIMEOUT_MS: "999" },
+  ]) {
+    assert.throws(() => readConfig(env));
+  }
+  assert.equal(readConfig({}).openRouterMusicTimeoutMs, 180000);
+  assert.equal(
+    readConfig({ FILM_ASSETS_OPENROUTER_MUSIC_TIMEOUT_MS: "200000" })
+      .openRouterMusicTimeoutMs,
+    200000,
+  );
+  assert.equal(
+    readConfig({ FILM_ASSETS_OPENROUTER_AUDIO_TIMEOUT_MS: "129999" })
+      .openRouterAudioTimeoutMs,
+    129999,
+  );
+});
+
+test("no audio job is lost to a long Music call: lease > Worker run > longest call", () => {
+  // The longest Music call allowed, plus 15 s for the run to start, the 15 s
+  // after it and the 10 s run margin, fits the Worker; the Worker run ends
+  // before the audio lease; SQS does not redeliver a message while the Worker
+  // that holds it can still be running.
+  const longestMusicMs = 200_000;
+  assert.throws(() =>
+    readConfig({
+      FILM_ASSETS_OPENROUTER_MUSIC_TIMEOUT_MS: String(longestMusicMs + 1),
+    }),
+  );
+  assert.ok(
+    15_000 + longestMusicMs + 15_000 + 10_000 <= workerTimeoutSeconds * 1000,
+  );
+  assert.ok(audioLeaseSeconds > workerTimeoutSeconds);
+  assert.ok(queueVisibilitySeconds >= workerTimeoutSeconds);
 });
 
 test("production audio at 512 MB uses separate resources and defaults paid dialogue off", () => {

@@ -10,7 +10,9 @@ import { clients, seed, queues, localUrl, Bucket } from "./services.mjs";
 import { gateway } from "./gateway.mjs";
 import { pollLocalQueue } from "./queue-poll.mts";
 import {
+  audioEnvironment,
   geminiKeyFrom,
+  openRouterKeyFrom,
   runWorkerLoop,
   voiceDesignEnvironment,
   workerEnvironment,
@@ -331,6 +333,14 @@ async function test() {
 async function runWorker() {
   const provider = workerProvider(process.argv, process.env);
   const voiceDesign = voiceDesignEnvironment(process.env);
+  const audio = audioEnvironment(process.env);
+  if (audio.LOCAL_AUDIO_PROVIDER === "openrouter")
+    process.env.OPENROUTER_API_KEY = openRouterKeyFrom(
+      await readFile(new URL("../.env", import.meta.url), "utf8").catch(
+        () => undefined,
+      ),
+    );
+  else delete process.env.OPENROUTER_API_KEY;
   if (
     provider === "gemini" ||
     voiceDesign.LOCAL_VOICE_DESIGN_PROVIDER === "gemini"
@@ -341,7 +351,7 @@ async function runWorker() {
       ),
     );
   else delete process.env.GEMINI_API_KEY;
-  Object.assign(process.env, workerEnvironment(provider), voiceDesign);
+  Object.assign(process.env, workerEnvironment(provider), voiceDesign, audio);
   const { sqs } = await clients();
   const { main, dlq } = await queues(sqs, "film-local");
   process.env.SQS_GENERATION_ARN = main.arn;
@@ -359,6 +369,9 @@ async function runWorker() {
     ceiling_micro_usd: process.env.LOCAL_DIALOGUE_MAX_MICRO_USD ?? "5000000",
     voice_design: voiceDesign.LOCAL_VOICE_DESIGN_WORKER_ENABLED === "true",
     voice_provider: voiceDesign.LOCAL_VOICE_DESIGN_PROVIDER,
+    sfx: audio.LOCAL_SFX_WORKER_ENABLED === "true",
+    bgm: audio.LOCAL_BGM_WORKER_ENABLED === "true",
+    audio_provider: audio.LOCAL_AUDIO_PROVIDER,
   });
   try {
     await runWorkerLoop({
@@ -371,6 +384,7 @@ async function runWorker() {
     });
   } finally {
     delete process.env.GEMINI_API_KEY;
+    delete process.env.OPENROUTER_API_KEY;
     sqs.destroy();
     log({ event: "local_worker_stopped" });
   }

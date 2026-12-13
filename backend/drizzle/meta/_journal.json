@@ -176,6 +176,13 @@
       "when": 1797064571298,
       "tag": "0024_voice_design_unknown_cost",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797164192096,
+      "tag": "0025_sfx_music",
+      "breakpoints": true
     }
   ]
 }

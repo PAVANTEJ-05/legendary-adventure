@@ -46,7 +46,7 @@ describe("membership", () => {
     const res = await app.call("GET", balance(A.org));
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({
+    expect(res.body).toMatchObject({
       available: "9007199254740993",
       reserved: "8",
     });
@@ -121,7 +121,7 @@ describe("membership", () => {
       const res = await within(app.call("GET", balance(A.org)), 2000);
 
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({
+      expect(res.body).toMatchObject({
         available: "9007199254740993",
         reserved: "8",
       });

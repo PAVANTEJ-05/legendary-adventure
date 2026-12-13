@@ -37,6 +37,7 @@ export type ItemRepairConfig = {
   batch: number;
   cooldown: number;
   reconciliationMinutes: number;
+  /** New voice design jobs are paused: they are not sent; other services' are. */
   recoveryOnly?: boolean;
 };
 
@@ -50,7 +51,8 @@ const itemJobs = `FROM jobs j WHERE j.billing_details->>'schema_version'='3'
  * refunded, a PROCESSING one without a live lease reconciles (or closes when
  * nothing is in doubt), a RECONCILING one past its deadline closes with what
  * was recorded. Then, with a sender, (re)deliver ACCEPTED and RECONCILING
- * jobs. Recovery-only mode wakes RECONCILING jobs while new designs are paused.
+ * jobs. Recovery-only mode wakes RECONCILING jobs while new designs are paused;
+ * accepted jobs of the other item services (sfx, bgm) are still sent.
  */
 export async function repairItemJobs(
   pool: Pool,
@@ -97,7 +99,7 @@ export async function repairItemJobs(
   const ready = await pool.query<{ id: string }>(
     `SELECT j.id ${itemJobs}
        AND (j.dispatch_retry_after IS NULL OR j.dispatch_retry_after<=statement_timestamp())
-       AND ((NOT $2::boolean AND j.status='ACCEPTED' AND j.current_attempt_id IS NULL
+       AND (((NOT $2::boolean OR j.service<>'voice_design') AND j.status='ACCEPTED' AND j.current_attempt_id IS NULL
              AND j.dispatch_deadline>statement_timestamp()
              AND EXISTS (SELECT 1 FROM provider_controls
                WHERE provider=(j.billing_details->>'provider') AND enabled))

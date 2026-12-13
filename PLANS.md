@@ -12,7 +12,8 @@ The canonical task checklist is PROJECT_CONTEXT.md §18–19. Do not maintain a 
 | 5 | Customer and admin frontend, unified library, WAV and feasibility-gated browser MP3, credit/usage, controlled beta |
 | 6 | Tentative Voice Design, separate org-owned voice identity; only after provider validation and TTS gate |
 | 7 | Launch hardening, privacy/retention, restore, real AWS verification, email capacity review and operational readiness |
-| 8–9 | Later SFX/BGM, teams, scale and future business capabilities; not MVP |
+| 8 | SFX and BGM through OpenRouter Seed Audio 1.5, in the production release behind per-service flags (operator, 2026-12-12). [Plan](docs/plans/phase-8-sfx-music.md) |
+| 9 | Teams, scale and future business capabilities; not MVP |
 
 ## Plan creation and update
 

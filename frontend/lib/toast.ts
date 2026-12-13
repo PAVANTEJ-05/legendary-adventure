@@ -8,6 +8,10 @@ export type ToastItem = {
   message: string;
   type: "info" | "error";
   action?: { label: string; onClick: () => void };
+  /** Shows a close button. */
+  dismissible?: boolean;
+  /** A sprite icon instead of the type's own (check, alert). */
+  icon?: string;
 };
 
 let items: ToastItem[] = [];
@@ -26,13 +30,24 @@ export function toast(
     type = "info",
     action,
     timeout = 5000,
+    dismissible = false,
+    icon,
   }: {
     type?: "info" | "error";
     action?: ToastItem["action"];
     timeout?: number;
+    dismissible?: boolean;
+    icon?: string;
   } = {},
 ) {
-  const item: ToastItem = { id: nextId++, message, type, action };
+  const item: ToastItem = {
+    id: nextId++,
+    message,
+    type,
+    action,
+    dismissible,
+    icon,
+  };
   items = [...items, item];
   changed();
   const ttl = type === "error" ? Math.max(timeout, 8000) : timeout;
