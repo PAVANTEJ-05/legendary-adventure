@@ -191,6 +191,37 @@ test("estimateLine shows the catalog price times the variants", () => {
   );
 });
 
+test("Design waits when the balance cannot hold every variant, is below zero, or 3 jobs are active", async () => {
+  const audio = await import("../lib/audio");
+  const price = design.multiplyCredits("1200", 3); // what a 3-variant design holds
+  assert.deepEqual(
+    audio.generationBlock({ balance: { available: "3599" }, needed: price }),
+    { reason: "short", text: audio.shortText(price, "3599") },
+  );
+  assert.equal(
+    audio.generationBlock({ balance: { available: "3600" }, needed: price }),
+    null,
+  );
+  const below = { available: "-550", reserved: "0", last_overage: null };
+  assert.equal(
+    audio.generationBlock({ balance: below, needed: price })?.text,
+    audio.negativeBalanceText(below),
+  );
+  assert.equal(
+    audio.generationBlock({
+      balance: { available: "9000" },
+      needed: price,
+      activeJobs: 3,
+    })?.text,
+    audio.ACTIVE_LIMIT_TEXT,
+  );
+  // The fallback for ACTIVE_JOB_EXISTS is the contract's text too
+  assert.equal(
+    errorText(new ApiError("x", { code: "ACTIVE_JOB_EXISTS" })),
+    audio.ACTIVE_LIMIT_TEXT,
+  );
+});
+
 // ---------------------------------------------------------------------------
 // Results and picking
 

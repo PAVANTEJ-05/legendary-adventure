@@ -97,7 +97,9 @@ export async function gateway(port = 0, bind = "127.0.0.1") {
       let size = 0;
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > 16 * 1024) {
+        // The API's largest body (estimates and jobs, src/app.ts); it applies
+        // the 16 KB limit of every other route itself.
+        if (size > 128 * 1024) {
           res.writeHead(413).end();
           return;
         }

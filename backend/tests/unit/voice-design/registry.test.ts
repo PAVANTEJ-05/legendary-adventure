@@ -30,7 +30,8 @@ const dialogueBody = {
 };
 
 test("REG-01 serviceModules holds voice_design, keyed by its service", () => {
-  expect([...serviceModules.keys()]).toEqual(["voice_design"]);
+  // SFX and Music (phase 8) are registered after it.
+  expect([...serviceModules.keys()]).toEqual(["voice_design", "sfx", "bgm"]);
   expect(serviceModules.get("voice_design")).toBe(voiceDesignModule);
   expect(voiceDesignModule.schemaVersion).toBe(3);
   // The Worker hooks are left for slice 4.
@@ -48,7 +49,7 @@ test("REG-02 findServiceModule matches a voice_design body", () => {
 test.each([
   ["a TTS body", vBody()],
   ["a dialogue body", dialogueBody],
-  ["an unregistered service", { service: "sfx" }],
+  ["an unregistered service", { service: "dubbing" }],
   ["a prototype key", { service: "constructor" }],
   ["a non-string service", { service: 1 }],
   ["no service", {}],

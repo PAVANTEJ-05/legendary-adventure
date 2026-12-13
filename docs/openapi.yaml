@@ -561,13 +561,38 @@ paths:
                 properties:
                   available:
                     type: string
-                    pattern: ^\d+$
+                    pattern: ^-?\d+$
+                    description: Below zero only after a Sound effect or Music clip ran longer than
+                      its hold
                   reserved:
                     type: string
                     pattern: ^\d+$
+                  last_overage:
+                    type:
+                      - object
+                      - "null"
+                    properties:
+                      job_id:
+                        type: string
+                        format: uuid
+                      service:
+                        type: string
+                      credits:
+                        type: string
+                        pattern: ^\d+$
+                      created_at:
+                        type: string
+                    required:
+                      - job_id
+                      - service
+                      - credits
+                      - created_at
+                    description: The latest extra charge for a clip longer than its hold, in the
+                      last 30 days
                 required:
                   - available
                   - reserved
+                  - last_overage
         "400":
           description: Request rejected
           content:
@@ -741,6 +766,18 @@ paths:
                   - unfiled
           required: false
           name: project_id
+          in: query
+        - schema:
+            type: string
+            pattern: ^[a-z_]{2,32}(,[a-z_]{2,32}){0,9}$
+          required: false
+          name: service
+          in: query
+        - schema:
+            type: string
+            pattern: ^(ACCEPTED|PROCESSING|RECONCILING|COMPLETED|FAILED)(,(ACCEPTED|PROCESSING|RECONCILING|COMPLETED|FAILED)){0,4}$
+          required: false
+          name: status
           in: query
       responses:
         "200":
@@ -1735,6 +1772,18 @@ paths:
           required: false
           name: project_id
           in: query
+        - schema:
+            type: string
+            pattern: ^[a-z_]{2,32}(,[a-z_]{2,32}){0,9}$
+          required: false
+          name: service
+          in: query
+        - schema:
+            type: string
+            pattern: ^(ACCEPTED|PROCESSING|RECONCILING|COMPLETED|FAILED)(,(ACCEPTED|PROCESSING|RECONCILING|COMPLETED|FAILED)){0,4}$
+          required: false
+          name: status
+          in: query
       responses:
         "200":
           description: Success
@@ -2280,6 +2329,18 @@ paths:
           required: false
           name: project_id
           in: query
+        - schema:
+            type: string
+            pattern: ^[a-z_]{2,32}(,[a-z_]{2,32}){0,9}$
+          required: false
+          name: service
+          in: query
+        - schema:
+            type: string
+            pattern: ^(ACCEPTED|PROCESSING|RECONCILING|COMPLETED|FAILED)(,(ACCEPTED|PROCESSING|RECONCILING|COMPLETED|FAILED)){0,4}$
+          required: false
+          name: status
+          in: query
       responses:
         "200":
           description: Success
@@ -2304,6 +2365,8 @@ paths:
                             - string
                             - "null"
                           format: uuid
+                        service:
+                          type: string
                         title:
                           type:
                             - string
@@ -2335,10 +2398,23 @@ paths:
                             - string
                             - "null"
                           format: date-time
+                        overage_credits:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^\d+$
+                          description: Extra credits charged because the clip ran longer than its hold
+                            (sfx, bgm)
+                        held_output_ms:
+                          type:
+                            - integer
+                            - "null"
+                          description: The clip length the job reserved (sfx, bgm)
                       required:
                         - id
                         - job_id
                         - project_id
+                        - service
                         - title
                         - media_type
                         - bytes
@@ -2347,6 +2423,8 @@ paths:
                         - created_at
                         - trashed_at
                         - purge_after
+                        - overage_credits
+                        - held_output_ms
                   next_cursor:
                     type:
                       - string
@@ -2530,6 +2608,8 @@ paths:
                       - string
                       - "null"
                     format: uuid
+                  service:
+                    type: string
                   title:
                     type:
                       - string
@@ -2561,10 +2641,23 @@ paths:
                       - string
                       - "null"
                     format: date-time
+                  overage_credits:
+                    type:
+                      - string
+                      - "null"
+                    pattern: ^\d+$
+                    description: Extra credits charged because the clip ran longer than its hold
+                      (sfx, bgm)
+                  held_output_ms:
+                    type:
+                      - integer
+                      - "null"
+                    description: The clip length the job reserved (sfx, bgm)
                 required:
                   - id
                   - job_id
                   - project_id
+                  - service
                   - title
                   - media_type
                   - bytes
@@ -2573,6 +2666,8 @@ paths:
                   - created_at
                   - trashed_at
                   - purge_after
+                  - overage_credits
+                  - held_output_ms
         "400":
           description: Request rejected
           content:
@@ -2919,6 +3014,8 @@ paths:
                       - string
                       - "null"
                     format: uuid
+                  service:
+                    type: string
                   title:
                     type:
                       - string
@@ -2950,10 +3047,23 @@ paths:
                       - string
                       - "null"
                     format: date-time
+                  overage_credits:
+                    type:
+                      - string
+                      - "null"
+                    pattern: ^\d+$
+                    description: Extra credits charged because the clip ran longer than its hold
+                      (sfx, bgm)
+                  held_output_ms:
+                    type:
+                      - integer
+                      - "null"
+                    description: The clip length the job reserved (sfx, bgm)
                 required:
                   - id
                   - job_id
                   - project_id
+                  - service
                   - title
                   - media_type
                   - bytes
@@ -2962,6 +3072,8 @@ paths:
                   - created_at
                   - trashed_at
                   - purge_after
+                  - overage_credits
+                  - held_output_ms
         "400":
           description: Request rejected
           content:
@@ -3136,6 +3248,18 @@ paths:
           required: false
           name: project_id
           in: query
+        - schema:
+            type: string
+            pattern: ^[a-z_]{2,32}(,[a-z_]{2,32}){0,9}$
+          required: false
+          name: service
+          in: query
+        - schema:
+            type: string
+            pattern: ^(ACCEPTED|PROCESSING|RECONCILING|COMPLETED|FAILED)(,(ACCEPTED|PROCESSING|RECONCILING|COMPLETED|FAILED)){0,4}$
+          required: false
+          name: status
+          in: query
       responses:
         "200":
           description: Success
@@ -3160,6 +3284,8 @@ paths:
                             - string
                             - "null"
                           format: uuid
+                        service:
+                          type: string
                         title:
                           type:
                             - string
@@ -3191,10 +3317,23 @@ paths:
                             - string
                             - "null"
                           format: date-time
+                        overage_credits:
+                          type:
+                            - string
+                            - "null"
+                          pattern: ^\d+$
+                          description: Extra credits charged because the clip ran longer than its hold
+                            (sfx, bgm)
+                        held_output_ms:
+                          type:
+                            - integer
+                            - "null"
+                          description: The clip length the job reserved (sfx, bgm)
                       required:
                         - id
                         - job_id
                         - project_id
+                        - service
                         - title
                         - media_type
                         - bytes
@@ -3203,6 +3342,8 @@ paths:
                         - created_at
                         - trashed_at
                         - purge_after
+                        - overage_credits
+                        - held_output_ms
                   next_cursor:
                     type:
                       - string
@@ -3703,6 +3844,18 @@ paths:
           required: false
           name: project_id
           in: query
+        - schema:
+            type: string
+            pattern: ^[a-z_]{2,32}(,[a-z_]{2,32}){0,9}$
+          required: false
+          name: service
+          in: query
+        - schema:
+            type: string
+            pattern: ^(ACCEPTED|PROCESSING|RECONCILING|COMPLETED|FAILED)(,(ACCEPTED|PROCESSING|RECONCILING|COMPLETED|FAILED)){0,4}$
+          required: false
+          name: status
+          in: query
       responses:
         "200":
           description: Success
@@ -3754,6 +3907,10 @@ paths:
                           minimum: 1
                           maximum: 100
                           description: "voice_design jobs only: the requested number of variants"
+                        held_output_ms:
+                          type: integer
+                          description: "sfx and bgm jobs only: the clip length reserved; longer is charged
+                            extra"
                       required:
                         - id
                         - project_id
@@ -4088,6 +4245,60 @@ paths:
                     - language_code
                     - max_authorized_credits
                   additionalProperties: false
+                - type: object
+                  properties:
+                    service:
+                      type: string
+                      enum:
+                        - sfx
+                    project_id:
+                      type: string
+                      format: uuid
+                    prompt:
+                      type: string
+                      minLength: 3
+                      maxLength: 1000
+                    duration_seconds:
+                      type: integer
+                      minimum: 1
+                      maximum: 40
+                      description: "The clip length to ask for, in seconds. Omitted: no length is
+                        asked and the default length is held"
+                    max_authorized_credits:
+                      type: string
+                      pattern: ^[1-9][0-9]{0,18}$
+                  required:
+                    - service
+                    - prompt
+                    - max_authorized_credits
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    service:
+                      type: string
+                      enum:
+                        - bgm
+                    project_id:
+                      type: string
+                      format: uuid
+                    prompt:
+                      type: string
+                      minLength: 3
+                      maxLength: 10000
+                    duration_seconds:
+                      type: integer
+                      minimum: 20
+                      maximum: 360
+                      description: "The clip length to ask for, in seconds. Omitted: no length is
+                        asked and the default length is held"
+                    max_authorized_credits:
+                      type: string
+                      pattern: ^[1-9][0-9]{0,18}$
+                  required:
+                    - service
+                    - prompt
+                    - max_authorized_credits
+                  additionalProperties: false
       responses:
         "202":
           description: Durable admission or authorized replay
@@ -4148,6 +4359,39 @@ paths:
                         type: string
                         enum:
                           - voice_design
+                    required:
+                      - job_id
+                      - status
+                      - settlement_status
+                      - reserved_credits
+                      - service
+                  - type: object
+                    properties:
+                      job_id:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum:
+                          - ACCEPTED
+                          - PROCESSING
+                          - RECONCILING
+                          - COMPLETED
+                          - FAILED
+                      settlement_status:
+                        type: string
+                        enum:
+                          - RESERVED
+                          - SETTLED
+                          - RELEASED
+                      reserved_credits:
+                        type: string
+                        pattern: ^[1-9][0-9]{0,18}$
+                      service:
+                        type: string
+                        enum:
+                          - sfx
+                          - bgm
                     required:
                       - job_id
                       - status
@@ -4304,6 +4548,37 @@ paths:
                               - pricing_version
                               - per_item_credits
                               - variants
+                          - type: object
+                            properties:
+                              estimated_credits:
+                                type: string
+                                pattern: ^[1-9][0-9]{0,18}$
+                                description: "Reserved at admission: the held length (max_output_ms)"
+                              max_credits:
+                                type: string
+                                pattern: ^[1-9][0-9]{0,18}$
+                                description: The most the job can be charged (provider_max_output_ms); authorize
+                                  at least this
+                              pricing_version:
+                                type: integer
+                                exclusiveMinimum: 0
+                              credits_per_minute:
+                                type: string
+                                pattern: ^[1-9][0-9]{0,18}$
+                              max_output_ms:
+                                type: integer
+                                exclusiveMinimum: 0
+                                description: The held length; a longer clip is charged per minute past it
+                              provider_max_output_ms:
+                                type: integer
+                                exclusiveMinimum: 0
+                            required:
+                              - estimated_credits
+                              - max_credits
+                              - pricing_version
+                              - credits_per_minute
+                              - max_output_ms
+                              - provider_max_output_ms
                     required:
                       - code
                       - message
@@ -4420,6 +4695,10 @@ paths:
                     minimum: 1
                     maximum: 100
                     description: "voice_design jobs only: the requested number of variants"
+                  held_output_ms:
+                    type: integer
+                    description: "sfx and bgm jobs only: the clip length reserved; longer is charged
+                      extra"
                 required:
                   - id
                   - project_id
@@ -5225,6 +5504,52 @@ paths:
                     - description
                     - language_code
                   additionalProperties: false
+                - type: object
+                  properties:
+                    service:
+                      type: string
+                      enum:
+                        - sfx
+                    project_id:
+                      type: string
+                      format: uuid
+                    prompt:
+                      type: string
+                      minLength: 3
+                      maxLength: 1000
+                    duration_seconds:
+                      type: integer
+                      minimum: 1
+                      maximum: 40
+                      description: "The clip length to ask for, in seconds. Omitted: no length is
+                        asked and the default length is held"
+                  required:
+                    - service
+                    - prompt
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    service:
+                      type: string
+                      enum:
+                        - bgm
+                    project_id:
+                      type: string
+                      format: uuid
+                    prompt:
+                      type: string
+                      minLength: 3
+                      maxLength: 10000
+                    duration_seconds:
+                      type: integer
+                      minimum: 20
+                      maximum: 360
+                      description: "The clip length to ask for, in seconds. Omitted: no length is
+                        asked and the default length is held"
+                  required:
+                    - service
+                    - prompt
+                  additionalProperties: false
       responses:
         "200":
           description: Success
@@ -5271,6 +5596,37 @@ paths:
                       - pricing_version
                       - per_item_credits
                       - variants
+                  - type: object
+                    properties:
+                      estimated_credits:
+                        type: string
+                        pattern: ^[1-9][0-9]{0,18}$
+                        description: "Reserved at admission: the held length (max_output_ms)"
+                      max_credits:
+                        type: string
+                        pattern: ^[1-9][0-9]{0,18}$
+                        description: The most the job can be charged (provider_max_output_ms); authorize
+                          at least this
+                      pricing_version:
+                        type: integer
+                        exclusiveMinimum: 0
+                      credits_per_minute:
+                        type: string
+                        pattern: ^[1-9][0-9]{0,18}$
+                      max_output_ms:
+                        type: integer
+                        exclusiveMinimum: 0
+                        description: The held length; a longer clip is charged per minute past it
+                      provider_max_output_ms:
+                        type: integer
+                        exclusiveMinimum: 0
+                    required:
+                      - estimated_credits
+                      - max_credits
+                      - pricing_version
+                      - credits_per_minute
+                      - max_output_ms
+                      - provider_max_output_ms
         "400":
           description: Request rejected
           content:

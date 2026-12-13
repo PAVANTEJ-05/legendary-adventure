@@ -72,9 +72,10 @@ test("concurrent onboarding, bigint API, tenant isolation and recycle-bin lifecy
       .from(creditAccounts)
       .where(eq(creditAccounts.orgId, org));
     expect(wallet.available).toBe(BigInt(exact));
-    await app
+    const credits = await app
       .get(`/v1/orgs/${org}/credits/balance`)
-      .expect(200, { available: exact, reserved: "0" });
+      .expect(200);
+    expect(credits.body).toMatchObject({ available: exact, reserved: "0" });
     const root = `/v1/orgs/${org}`;
     const first = await app
       .post(root + "/projects")

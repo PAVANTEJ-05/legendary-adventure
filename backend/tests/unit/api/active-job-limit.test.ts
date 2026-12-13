@@ -32,7 +32,9 @@ test("AJL-01 the active-job trigger maps to 409 ACTIVE_JOB_LIMIT", async () => {
 
   expect(res.status).toBe(409);
   expect(res.body.error.code).toBe("ACTIVE_JOB_LIMIT");
-  expect(res.body.error.message).toBe("An active generation already exists");
+  expect(res.body.error.message).toBe(
+    "You can run up to 3 generations at a time. Wait for one to finish, then try again.",
+  );
   expect(res.body.error.request_id).toBe(res.headers["x-request-id"]);
   expect(JSON.stringify(res.body)).not.toContain("at most 3");
   expect(rolledBack(fake)).toBe(true);

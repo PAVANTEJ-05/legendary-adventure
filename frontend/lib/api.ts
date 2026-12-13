@@ -240,7 +240,7 @@ const MESSAGES: Record<string, string> = {
   FORBIDDEN: "You don't have access to this, or it no longer exists.",
   NOT_FOUND: "You don't have access to this, or it no longer exists.",
   ACTIVE_JOB_EXISTS:
-    "This workspace already has as many generations running as it can. Try again when one finishes.",
+    "You can run up to 3 generations at a time. Wait for one to finish, then try again.",
   ORG_VOICE_LIMIT:
     "Your workspace has reached its voice limit. Delete voices to make room; voices in Trash count until they are deleted.",
   VOICE_READ_ONLY: "Studio voices are read-only.",

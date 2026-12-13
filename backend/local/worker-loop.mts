@@ -51,6 +51,36 @@ export function voiceDesignEnvironment(
   } as const;
 }
 
+/**
+ * Sound effects and Music in the long-running local Worker: each is off
+ * unless LOCAL_SFX_WORKER_ENABLED / LOCAL_BGM_WORKER_ENABLED=true, and the
+ * network-free mock audio provider unless LOCAL_AUDIO_PROVIDER=openrouter
+ * (which also needs OPENROUTER_API_KEY in backend/.env).
+ */
+export function audioEnvironment(env: Record<string, string | undefined>) {
+  const sfx = env.LOCAL_SFX_WORKER_ENABLED === "true";
+  const bgm = env.LOCAL_BGM_WORKER_ENABLED === "true";
+  return {
+    LOCAL_SFX_WORKER_ENABLED: sfx ? "true" : "false",
+    LOCAL_BGM_WORKER_ENABLED: bgm ? "true" : "false",
+    LOCAL_AUDIO_PROVIDER:
+      (sfx || bgm) && env.LOCAL_AUDIO_PROVIDER === "openrouter"
+        ? "openrouter"
+        : "mock",
+  } as const;
+}
+
+/** Reads OPENROUTER_API_KEY from the text of backend/.env without echoing it. */
+export function openRouterKeyFrom(text: string | undefined) {
+  if (text === undefined)
+    throw new Error(
+      "backend/.env with OPENROUTER_API_KEY is required for LOCAL_AUDIO_PROVIDER=openrouter",
+    );
+  const key = parseEnv(text).OPENROUTER_API_KEY?.trim();
+  if (!key) throw new Error("OpenRouter key is unavailable");
+  return key;
+}
+
 export type WorkerLoopSteps = {
   tick: () => Promise<unknown>;
   pollMain: () => Promise<boolean>;

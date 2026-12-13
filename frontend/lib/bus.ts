@@ -1,6 +1,6 @@
 // Tiny event bus so pages can react to shared changes (org, projects, voices, jobs, balance).
 // Events: org-changed, catalog, projects, current-project, clips-moved, clips-changed, voices, use-voice,
-// reuse-job, job-accepted, job-update, job-finished, balance, reload-projects, design-prefill.
+// reuse-job, job-accepted, job-update, job-finished, active-jobs, balance, reload-projects, design-prefill.
 
 import { useEffect, useRef } from "react";
 

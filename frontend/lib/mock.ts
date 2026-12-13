@@ -9,10 +9,22 @@
 // 1200 credits per created voice. Put "fail" in the description to make every variant fail (nothing charged), or
 // "partial" to make the last one fail. Candidates are kept automatically after 7 days (lowest variant), Trash
 // empties after 15 days, and a voice gets its expiry notice 60 days before it expires.
+//
+// Sound effects (sfx) and music (bgm) (docs/plans/phase-8-sfx-music.md, API contract): one WAV clip per job. The
+// job reserves a hold (Auto: 30 s / 45 s at 2200 credits per minute; with duration_seconds t: t + 5 s / t + 10 s,
+// at most 6 min) and is authorized up to the provider's longest clip (6 min, 13200 credits); it is charged on the
+// clip's length. Put "fail" in the prompt to make the
+// job fail (credits returned), "overage" to get a clip longer than the hold (the extra is charged and the balance
+// may go below zero), "paused" to have it refused with 503 PROVIDER_UNAVAILABLE, or "outage" to have it accepted
+// and then fail with PROVIDER_UNAVAILABLE (OpenRouter paused while it ran; credits returned).
+// Every service shares the limit of MAX_ACTIVE_JOBS active (ACCEPTED or PROCESSING) jobs per org: one more is
+// refused with 409 ACTIVE_JOB_EXISTS (the UI's name for the backend's ACTIVE_JOB_LIMIT).
 
 const DB_KEY = "adcuesta-mock:db";
 const VERSION = 5;
-const MAX_ACTIVE_JOBS = 3; // per org, across services
+const MAX_ACTIVE_JOBS = 3; // per org, across services (tts, voice_design, sfx, bgm), as the backend's 409 ACTIVE_JOB_LIMIT
+const ACTIVE_LIMIT_MESSAGE =
+  "You can run up to 3 generations at a time. Wait for one to finish, then try again.";
 
 const U = (n: number) => `10000000-0000-4000-8000-00000000000${n}`;
 const O = (n: number) => `20000000-0000-4000-8000-00000000000${n}`;
@@ -27,6 +39,13 @@ const LIMITS = {
   max_turns: 200,
   max_speakers: 4,
   max_style_chars: 300,
+};
+const AUDIO_MODEL = "bytedance-seed/seed-audio-1-5"; // sfx and bgm (docs/plans/phase-8-sfx-music.md)
+const AUDIO_PROVIDER_MAX_MS = 360000; // the longest clip Seed Audio returns
+const OVERAGE_DAYS = 30; // how long GET /credits/balance reports the last extra-length charge
+const AUDIO_TITLES: Record<string, string> = {
+  sfx: "Sound effect",
+  bgm: "Music",
 };
 const CATALOG: any = {
   services: [
@@ -65,43 +84,45 @@ const CATALOG: any = {
     },
     {
       service: "sfx",
-      enabled: false,
+      enabled: true,
       models: [
         {
-          id: "mock-sfx",
-          label: "Sound effects",
-          summary: "",
+          id: AUDIO_MODEL,
+          label: "Seed Audio 1.5",
+          summary: "Sound effects from a description",
           billing_unit: "minute",
-          credits_per_unit: "22",
-          limits: {},
+          credits_per_unit: "2200",
+          limits: {
+            prompt: { min: 3, max: 1000 },
+            max_output_ms: 30000,
+            duration_seconds: { min: 1, max: 40 },
+            padding_seconds: 5,
+          },
         },
       ],
     },
     {
       service: "bgm", // the backend's name for music
-      enabled: false,
+      enabled: true,
       models: [
         {
-          id: "mock-music-clip",
-          label: "Music clip (30 s)",
-          summary: "",
+          id: AUDIO_MODEL,
+          label: "Seed Audio 1.5",
+          summary: "Music from a description",
           billing_unit: "minute",
-          credits_per_unit: "7",
-          limits: { max_output_ms: 30000 },
-        },
-        {
-          id: "mock-music-song",
-          label: "Full song",
-          summary: "",
-          billing_unit: "minute",
-          credits_per_unit: "15",
-          limits: {},
+          credits_per_unit: "2200",
+          limits: {
+            prompt: { min: 3, max: 10000 },
+            max_output_ms: 45000,
+            duration_seconds: { min: 20, max: 360 },
+            padding_seconds: 10,
+          },
         },
       ],
     },
   ],
 };
-const RATE: Record<string, number> = { "mock-tts": 5 };
+const RATE: Record<string, number> = { "mock-tts": 5, [AUDIO_MODEL]: 2200 };
 
 const VOICES = [
   ["kore", "Kore", "en-US", "female", "General American", "Firm and confident"],
@@ -776,10 +797,14 @@ const fail = (
 ): never => {
   throw new Fail(status, code, message, details);
 };
+/** 409: the org already has MAX_ACTIVE_JOBS jobs active, of any service. */
+const activeLimit = () => fail(409, "ACTIVE_JOB_EXISTS", ACTIVE_LIMIT_MESSAGE);
 const now = () => new Date().toISOString();
 const plain = (text: any) => String(text || "").replace(/<[^>]{1,30}>/g, " ");
 
 function summary(input: any) {
+  if (input?.prompt != null)
+    return plain(input.prompt).replace(/\s+/g, " ").trim().slice(0, 300);
   const turns = input?.turns || [];
   const many = new Set(turns.map((t: any) => t.speaker)).size > 1;
   return turns
@@ -880,6 +905,96 @@ function ledgerAdd(
   });
   org.available += avail;
   org.reserved += reserved;
+}
+
+// ---------------------------------------------------------------------------
+// Sound effects and music
+
+/** The org's latest extra-length charge in the last 30 days, as GET /credits/balance reports it, or null. */
+function lastOverage(org: any) {
+  const since = Date.now() - OVERAGE_DAYS * 86400000;
+  const e = db.ledger
+    .filter(
+      (x: any) =>
+        x.org_id === org.id &&
+        x.kind === "OVERAGE" &&
+        Date.parse(x.created_at) >= since,
+    )
+    .sort(newest)[0];
+  if (!e) return null;
+  const job = db.jobs.find((j: any) => j.id === e.job_id);
+  return {
+    job_id: e.job_id,
+    service: job?.service ?? "sfx",
+    credits: String(-Number(e.available_delta)),
+    created_at: e.created_at,
+  };
+}
+
+/**
+ * Checks a sound effect or music request; its estimate is the hold and the provider's longest clip. The hold is
+ * the catalog's max_output_ms (Auto), or the length asked for (duration_seconds) plus the service's padding, at
+ * most the provider's longest clip.
+ */
+function validateAudio(body: any, org: any) {
+  const svc = CATALOG.services.find((s: any) => s.service === body.service);
+  const m = svc?.models[0];
+  if (!svc?.enabled || !m)
+    fail(503, "SERVICE_DISABLED", "This service is turned off right now.");
+  const prompt = String(body.prompt ?? "").trim();
+  const len = [...prompt].length;
+  const { min, max } = m.limits.prompt;
+  if (len < min || len > max)
+    fail(
+      400,
+      "VALIDATION_FAILED",
+      `Describe it in ${min} to ${max.toLocaleString()} characters.`,
+    );
+  if (
+    body.project_id &&
+    !db.projects.some(
+      (p: any) =>
+        p.id === body.project_id &&
+        p.org_id === org.id &&
+        !p.is_archived &&
+        !p.status,
+    )
+  )
+    fail(404, "NOT_FOUND", "That project does not exist.");
+  const range = m.limits.duration_seconds;
+  const asked = body.duration_seconds;
+  if (
+    asked != null &&
+    !(Number.isInteger(asked) && asked >= range.min && asked <= range.max)
+  )
+    fail(
+      400,
+      "VALIDATION_FAILED",
+      `duration_seconds must be a whole number from ${range.min} to ${range.max}.`,
+    );
+  const durationSeconds: number | null = asked ?? null;
+  const maxMs =
+    durationSeconds == null
+      ? m.limits.max_output_ms
+      : Math.min(
+          (durationSeconds + m.limits.padding_seconds) * 1000,
+          AUDIO_PROVIDER_MAX_MS,
+        );
+  const price = (ms: number) =>
+    String(Math.ceil((ms * Number(m.credits_per_unit)) / 60000));
+  return {
+    prompt,
+    maxMs,
+    durationSeconds,
+    est: {
+      estimated_credits: price(maxMs), // the hold
+      maximum_credits: price(AUDIO_PROVIDER_MAX_MS), // the most a job can cost
+      estimated_output_ms: null,
+      credits_per_minute: m.credits_per_unit,
+      max_output_ms: maxMs,
+      provider_max_output_ms: AUDIO_PROVIDER_MAX_MS,
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1169,27 +1284,46 @@ function tick() {
         finishDesign(job, org);
         continue;
       }
-      if (job.sim.outcome === "fail") {
+      if (job.sim.outcome === "fail" || job.sim.outcome === "outage") {
         Object.assign(job, {
           status: "FAILED",
-          error_code: "GENERATION_FAILED",
+          // "outage": OpenRouter was paused while the job ran (the backend's safe_error_code)
+          error_code:
+            job.sim.outcome === "outage"
+              ? "PROVIDER_UNAVAILABLE"
+              : "GENERATION_FAILED",
           finished_at: now(),
         });
         ledgerAdd(org, "RELEASE", reserved, -reserved, job.id, "JOB_FAILED");
       } else if (job.sim.outcome === "reconcile") {
         job.status = "RECONCILING";
       } else {
-        const ms = Math.round(job.sim.outputMs * (0.85 + Math.random() * 0.3));
-        const charged = Math.min(
-          reserved,
-          Math.max(1, Math.ceil((ms / 60000) * (RATE[job.model] || 5))),
+        const ms = Math.min(
+          job.sim.maxMs ?? Infinity,
+          Math.round(job.sim.outputMs * (0.85 + Math.random() * 0.3)),
         );
+        const price = Math.max(
+          1,
+          Math.ceil((ms / 60000) * (RATE[job.model] || 5)),
+        );
+        // A sound effect or music clip longer than its hold is charged in full; other jobs are capped at the hold.
+        const charged = AUDIO_TITLES[job.service]
+          ? price
+          : Math.min(reserved, price);
         const asset = {
           id: crypto.randomUUID(),
           org_id: job.org_id,
           job_id: job.id,
           project_id: job.project_id,
           service: job.service,
+          ...(AUDIO_TITLES[job.service]
+            ? {
+                title: AUDIO_TITLES[job.service],
+                held_output_ms: job.held_output_ms ?? null,
+                overage_credits:
+                  charged > reserved ? String(charged - reserved) : null,
+              }
+            : {}),
           duration_ms: ms,
           mime_type: "audio/wav",
           deletion_status: "ACTIVE",
@@ -1202,7 +1336,16 @@ function tick() {
           asset_id: asset.id,
           finished_at: now(),
         });
-        ledgerAdd(org, "SETTLE", 0, -charged, job.id, "JOB_COMPLETED");
+        ledgerAdd(
+          org,
+          "SETTLE",
+          0,
+          -Math.min(charged, reserved),
+          job.id,
+          "JOB_COMPLETED",
+        );
+        if (charged > reserved)
+          ledgerAdd(org, "OVERAGE", reserved - charged, 0, job.id, "LONG_CLIP");
         if (reserved > charged)
           ledgerAdd(
             org,
@@ -1255,6 +1398,7 @@ const jobView = (j: any, full = false) => {
     finished_at: j.finished_at,
   };
   if (j.service === "voice_design") out.variants = j.variants;
+  if (AUDIO_TITLES[j.service]) out.held_output_ms = j.held_output_ms ?? null;
   if (full) out.input = j.input;
   return out;
 };
@@ -1273,6 +1417,9 @@ const assetView = (a: any) => {
     mime_type: a.mime_type,
     deletion_status: a.deletion_status,
     created_at: a.created_at,
+    // Extra credits charged because the clip ran longer than its hold, and the held length (sfx and bgm only)
+    overage_credits: a.overage_credits ?? null,
+    held_output_ms: a.held_output_ms ?? null,
   };
 };
 const projectView = (p: any) => ({
@@ -1482,6 +1629,11 @@ function route(
     return designEstimate(per, variants);
   }
 
+  if (res === "estimates" && method === "POST" && AUDIO_TITLES[body?.service]) {
+    const { est } = validateAudio(body, org);
+    return est;
+  }
+
   if (res === "estimates" && method === "POST") {
     if (body?.service !== "tts")
       fail(409, "MODEL_DISABLED", "This service is unavailable.");
@@ -1514,8 +1666,7 @@ function route(
     ).length;
     if (body?.service === "voice_design") {
       const { variants, per, model } = validateDesign(body, org, user);
-      if (running >= MAX_ACTIVE_JOBS)
-        fail(409, "ACTIVE_JOB_EXISTS", "Too many generations are running.");
+      if (running >= MAX_ACTIVE_JOBS) activeLimit();
       const { stored, making } = orgVoiceCount(org);
       const cap = designModel().models[0].limits.org_voice_cap;
       if (stored + making + variants > cap)
@@ -1580,6 +1731,78 @@ function route(
         service: job.service,
       };
     }
+    if (AUDIO_TITLES[body?.service]) {
+      const { est, prompt, maxMs, durationSeconds } = validateAudio(body, org);
+      if (/\bpaused\b/i.test(prompt))
+        fail(
+          503,
+          "PROVIDER_UNAVAILABLE",
+          "Sound effects and Music are temporarily unavailable. Try again in 15 minutes or contact your admin.",
+        );
+      if (running >= MAX_ACTIVE_JOBS) activeLimit();
+      // Authorized up to the longest clip; only the hold is reserved, so only the hold must be available.
+      if (Number(body.max_authorized_credits) < Number(est.maximum_credits))
+        fail(409, "AUTHORIZATION_TOO_LOW", "The price changed.", {
+          required: est.maximum_credits,
+        });
+      const max = Number(est.estimated_credits);
+      if (org.available < max)
+        fail(402, "INSUFFICIENT_CREDITS", "Not enough credits.", {
+          required: est.estimated_credits,
+          available: String(org.available),
+        });
+      const overage = /\boverage\b/i.test(prompt);
+      const job = {
+        id: crypto.randomUUID(),
+        org_id: org.id,
+        user_id: user.id,
+        service: body.service,
+        model: AUDIO_MODEL,
+        status: "ACCEPTED",
+        project_id: body.project_id || null,
+        input: {
+          prompt,
+          ...(durationSeconds != null
+            ? { duration_seconds: durationSeconds }
+            : {}),
+        },
+        reserved_credits: String(max),
+        held_output_ms: maxMs, // the length the hold pays for
+        charged_credits: null,
+        error_code: null,
+        asset_id: null,
+        created_at: now(),
+        finished_at: null,
+        sim: {
+          maxMs: overage ? AUDIO_PROVIDER_MAX_MS : maxMs,
+          // About the length asked for; without one, somewhere inside the hold
+          outputMs: Math.round(
+            overage
+              ? maxMs * 3
+              : durationSeconds != null
+                ? durationSeconds * 1000
+                : maxMs * (0.3 + Math.random() * 0.6),
+          ),
+          runMs: 5000,
+          outcome: /\bfail\b/i.test(prompt)
+            ? "fail"
+            : /\boutage\b/i.test(prompt)
+              ? "outage"
+              : "ok",
+        },
+      };
+      db.jobs.push(job);
+      ledgerAdd(org, "RESERVE", -max, max, job.id, "JOB_ACCEPTED");
+      db.idem[key] = { job_id: job.id, body: JSON.stringify(body) };
+      persist();
+      return {
+        __status: 202,
+        job_id: job.id,
+        status: job.status,
+        reserved_credits: job.reserved_credits,
+        service: job.service,
+      };
+    }
     if (body?.service !== "tts")
       fail(409, "MODEL_DISABLED", "This service is unavailable.");
     validateTts(body.model, body.input);
@@ -1594,8 +1817,7 @@ function route(
       )
     )
       fail(404, "NOT_FOUND", "That project does not exist.");
-    if (running >= MAX_ACTIVE_JOBS)
-      fail(409, "ACTIVE_JOB_EXISTS", "Too many generations are running.");
+    if (running >= MAX_ACTIVE_JOBS) activeLimit();
     const est = estimate(body.model, body.input);
     const max = Number(est.maximum_credits);
     if (Number(body.max_authorized_credits) < max)
@@ -1649,11 +1871,13 @@ function route(
   }
   if (res === "jobs" && !id && method === "GET") {
     const statuses = (qs.get("status") || "").split(",").filter(Boolean);
+    const services = (qs.get("service") || "").split(",").filter(Boolean);
     const pid = qs.get("project_id");
     const list = mine(db.jobs)
       .filter(
         (j) =>
           (!statuses.length || statuses.includes(j.status)) &&
+          (!services.length || services.includes(j.service)) &&
           (!pid || j.project_id === pid),
       )
       .sort(newest);
@@ -1702,7 +1926,7 @@ function route(
           (a) =>
             !pid || (pid === "none" ? !a.project_id : a.project_id === pid),
         )
-        .filter((a) => !svc || a.service === svc)
+        .filter((a) => !svc || svc.split(",").includes(a.service))
         .map(assetView)
         .filter(
           (a) =>
@@ -1714,6 +1938,7 @@ function route(
         .sort(newest);
       return pageOf(list, qs);
     }
+    if (!sub && method === "GET") return assetView(asset);
     if (sub === "url" && method === "GET") {
       if (asset.deletion_status !== "ACTIVE")
         fail(404, "NOT_FOUND", "This clip was deleted.");
@@ -1895,7 +2120,11 @@ function route(
   }
 
   if (res === "credits" && id === "balance" && method === "GET")
-    return { available: String(org.available), reserved: String(org.reserved) };
+    return {
+      available: String(org.available),
+      reserved: String(org.reserved),
+      last_overage: lastOverage(org),
+    };
   if (res === "credits" && id === "ledger" && method === "GET") {
     const out = pageOf(mine(db.ledger).sort(newest), qs);
     // eslint-disable-next-line @typescript-eslint/no-unused-vars

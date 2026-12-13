@@ -7,7 +7,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { voiceDesignEnvironment } from "../../local/worker-loop.mts";
+import {
+  audioEnvironment,
+  openRouterKeyFrom,
+  voiceDesignEnvironment,
+} from "../../local/worker-loop.mts";
 import { localMockVoiceDesign } from "../../src/handlers/worker.handler.js";
 
 const script = fileURLToPath(
@@ -120,5 +124,59 @@ describe("voiceDesignEnvironment (long-running local Worker)", () => {
         }),
       }),
     ).toBeDefined();
+  });
+});
+
+describe("audioEnvironment (long-running local Worker)", () => {
+  it("is off and mock unless a service is opted in", () => {
+    expect(audioEnvironment({})).toEqual({
+      LOCAL_SFX_WORKER_ENABLED: "false",
+      LOCAL_BGM_WORKER_ENABLED: "false",
+      LOCAL_AUDIO_PROVIDER: "mock",
+    });
+    // OpenRouter alone, with no service on, stays the mock.
+    expect(
+      audioEnvironment({ LOCAL_AUDIO_PROVIDER: "openrouter" })
+        .LOCAL_AUDIO_PROVIDER,
+    ).toBe("mock");
+    expect(
+      audioEnvironment({
+        LOCAL_SFX_WORKER_ENABLED: "TRUE",
+        LOCAL_AUDIO_PROVIDER: "openrouter",
+      }),
+    ).toEqual({
+      LOCAL_SFX_WORKER_ENABLED: "false",
+      LOCAL_BGM_WORKER_ENABLED: "false",
+      LOCAL_AUDIO_PROVIDER: "mock",
+    });
+  });
+
+  it("uses OpenRouter only when asked and a service is on", () => {
+    expect(
+      audioEnvironment({
+        LOCAL_BGM_WORKER_ENABLED: "true",
+        LOCAL_AUDIO_PROVIDER: "openrouter",
+      }),
+    ).toEqual({
+      LOCAL_SFX_WORKER_ENABLED: "false",
+      LOCAL_BGM_WORKER_ENABLED: "true",
+      LOCAL_AUDIO_PROVIDER: "openrouter",
+    });
+    expect(
+      audioEnvironment({
+        LOCAL_SFX_WORKER_ENABLED: "true",
+        LOCAL_AUDIO_PROVIDER: "gemini",
+      }).LOCAL_AUDIO_PROVIDER,
+    ).toBe("mock");
+  });
+});
+
+describe("openRouterKeyFrom", () => {
+  it("reads the key from backend/.env text and refuses a missing one", () => {
+    expect(openRouterKeyFrom("A=1\nOPENROUTER_API_KEY= k-1 \n")).toBe("k-1");
+    expect(() => openRouterKeyFrom(undefined)).toThrow(/backend\/.env/);
+    expect(() => openRouterKeyFrom("OPENROUTER_API_KEY=\n")).toThrow(
+      "OpenRouter key is unavailable",
+    );
   });
 });

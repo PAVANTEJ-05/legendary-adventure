@@ -267,6 +267,40 @@ export const platformBudgets = pgTable(
   ],
 );
 
+// A monthly spending cap per provider, separate from platform_budgets
+// (migration 0024): OpenRouter SFX/Music spend is held and committed here.
+export const providerBudgets = pgTable(
+  "provider_budgets",
+  {
+    provider: text().notNull(),
+    month: date().notNull(),
+    limitMicroUsd: bigint("limit_micro_usd", { mode: "bigint" }).notNull(),
+    committedMicroUsd: bigint("committed_micro_usd", { mode: "bigint" })
+      .default(sql`0`)
+      .notNull(),
+    reservedMicroUsd: bigint("reserved_micro_usd", { mode: "bigint" })
+      .default(sql`0`)
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" })
+      .defaultNow()
+      .notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.provider, table.month],
+      name: "provider_budgets_provider_month_pk",
+    }),
+    check("provider_budgets_provider_check", sql`provider IN ('openrouter')`),
+    check("provider_budgets_month_check", sql`EXTRACT(day FROM month) = 1`),
+    check("provider_budgets_limit_check", sql`limit_micro_usd >= 0`),
+    check("provider_budgets_committed_check", sql`committed_micro_usd >= 0`),
+    check("provider_budgets_reserved_check", sql`reserved_micro_usd >= 0`),
+  ],
+);
+
 export const creditAccounts = pgTable(
   "credit_accounts",
   {
@@ -293,7 +327,8 @@ export const creditAccounts = pgTable(
       name: "credit_accounts_org_id_fkey",
     }),
     check("credit_accounts_reserved_check", sql`reserved >= 0`),
-    check("credit_accounts_available_check", sql`available >= 0`),
+    // available may go below zero only in an sfx/bgm overage settlement:
+    // trigger credit_accounts_available_guard (0024).
   ],
 );
 
@@ -461,7 +496,7 @@ export const jobs = pgTable(
     ),
     check(
       "jobs_charge_within_reserved_ck",
-      sql`(charged_credits IS NULL) OR (charged_credits <= reserved_credits)`,
+      sql`(charged_credits IS NULL) OR (charged_credits <= reserved_credits) OR ((service = ANY (ARRAY['sfx'::text, 'bgm'::text])) AND (charged_credits <= max_authorized_credits))`,
     ),
     check(
       "jobs_charged_iff_completed_ck",
@@ -536,11 +571,8 @@ export const jobAttempts = pgTable(
       foreignColumns: [jobs.id],
       name: "job_attempts_job_id_fkey",
     }),
-    foreignKey({
-      columns: [table.budgetMonth],
-      foreignColumns: [platformBudgets.month],
-      name: "job_attempts_budget_month_fkey",
-    }),
+    // budget_month: checked by the job_attempts_budget_month_guard trigger
+    // (migration 0024) against platform_budgets or provider_budgets.
     unique("job_attempts_id_job_uq").on(table.id, table.jobId),
     check(
       "job_attempts_phase_check",
@@ -636,6 +668,13 @@ export const creditLedger = pgTable(
       table.orgId.asc().nullsLast(),
       table.id.desc().nullsFirst(),
     ),
+    index("credit_ledger_org_overage_idx")
+      .using(
+        "btree",
+        table.orgId.asc().nullsLast(),
+        table.id.desc().nullsFirst(),
+      )
+      .where(sql`(kind = 'OVERAGE'::text)`),
     foreignKey({
       columns: [table.orgId],
       foreignColumns: [creditAccounts.orgId],
@@ -654,7 +693,7 @@ export const creditLedger = pgTable(
     unique("credit_ledger_operation_uq").on(table.operationKey),
     check(
       "credit_ledger_kind_check",
-      sql`kind = ANY (ARRAY['GRANT'::text, 'RESERVE'::text, 'SETTLE'::text, 'RELEASE'::text, 'ADJUST'::text])`,
+      sql`kind = ANY (ARRAY['GRANT'::text, 'RESERVE'::text, 'SETTLE'::text, 'RELEASE'::text, 'ADJUST'::text, 'OVERAGE'::text])`,
     ),
     check(
       "credit_ledger_actor_type_check",
@@ -670,7 +709,7 @@ export const creditLedger = pgTable(
     ),
     check(
       "credit_ledger_shape_ck",
-      sql`((kind = 'GRANT'::text) AND (available_delta > 0) AND (reserved_delta = 0) AND (job_id IS NULL)) OR ((kind = 'RESERVE'::text) AND (available_delta < 0) AND (reserved_delta = (- available_delta)) AND (job_id IS NOT NULL)) OR ((kind = 'SETTLE'::text) AND (reserved_delta < 0) AND (available_delta >= 0) AND (available_delta <= (- reserved_delta)) AND (job_id IS NOT NULL)) OR ((kind = 'RELEASE'::text) AND (reserved_delta < 0) AND (available_delta = (- reserved_delta)) AND (job_id IS NOT NULL)) OR ((kind = 'ADJUST'::text) AND (reserved_delta = 0) AND (job_id IS NULL))`,
+      sql`((kind = 'GRANT'::text) AND (available_delta > 0) AND (reserved_delta = 0) AND (job_id IS NULL)) OR ((kind = 'RESERVE'::text) AND (available_delta < 0) AND (reserved_delta = (- available_delta)) AND (job_id IS NOT NULL)) OR ((kind = 'SETTLE'::text) AND (reserved_delta < 0) AND (available_delta >= 0) AND (available_delta <= (- reserved_delta)) AND (job_id IS NOT NULL)) OR ((kind = 'RELEASE'::text) AND (reserved_delta < 0) AND (available_delta = (- reserved_delta)) AND (job_id IS NOT NULL)) OR ((kind = 'ADJUST'::text) AND (reserved_delta = 0) AND (job_id IS NULL)) OR ((kind = 'OVERAGE'::text) AND (available_delta < 0) AND (reserved_delta = 0) AND (job_id IS NOT NULL))`,
     ),
     check(
       "credit_ledger_admin_actions_ck",

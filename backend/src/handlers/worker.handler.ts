@@ -13,6 +13,7 @@ import {
   deployedAudioRuntime,
   deployedDevPreview,
   deployedDialogueEnabled,
+  deployedAudioServiceEnabled,
   deployedPool,
   deployedVoiceDesignEnabled,
   previewGemini,
@@ -59,6 +60,19 @@ import {
   type VoiceProvider,
 } from "../integrations/gemini/voices.js";
 import { mockVoiceProvider } from "../integrations/gemini/voices-mock.js";
+import {
+  openRouterAudioProvider,
+  type AudioProvider,
+} from "../integrations/openrouter/audio.js";
+import { mockAudioProvider } from "../integrations/openrouter/audio-mock.js";
+import {
+  audioGenerationWorker,
+  audioWorkerSettings,
+  enabledAudioServices,
+  type OpenAudioProvider,
+} from "../services/audio-generation/worker.js";
+import type { AudioService } from "../services/audio-generation/contract.js";
+import { itemWorkers, type ItemWorker } from "../services/item-worker.js";
 import {
   voiceDesignWorker,
   voiceWorkerSettings,
@@ -172,7 +186,8 @@ export function createWorkerHandler(
     run: (pool: Pool, jobId: string) => Promise<{ status: string }>;
     send?: SendGeneration;
   },
-  voiceDesign?: VoiceDesignWorker,
+  // Per-item (schema 3) jobs: voice design, sfx and bgm (services/item-worker.ts).
+  voiceDesign?: ItemWorker,
 ) {
   const requireDatabase = async () => {
     const pool = await database();
@@ -665,11 +680,125 @@ function deployedDialogue() {
   };
 }
 
+/** Voice design as an item worker: it runs voice_design jobs only. */
+export function voiceDesignItems(
+  worker: VoiceDesignWorker | undefined,
+): ItemWorker | undefined {
+  return worker && { services: ["voice_design"], ...worker };
+}
+
+/**
+ * The local audio provider: the network-free mock unless the developer opted
+ * in with LOCAL_AUDIO_PROVIDER=openrouter and supplied OPENROUTER_API_KEY.
+ */
+export function localAudioProvider(
+  env: NodeJS.ProcessEnv,
+  openRouter: (key: string, timeoutMs: number) => AudioProvider = (
+    apiKey,
+    timeoutMs,
+  ) =>
+    openRouterAudioProvider({
+      apiKey,
+      timeoutMs,
+      defaultFormat: { sampleRate: 24_000, channels: 1 },
+    }),
+): OpenAudioProvider {
+  let mock: AudioProvider | undefined;
+  return async (_service, settings) => {
+    const key = env.OPENROUTER_API_KEY?.trim();
+    if (env.LOCAL_AUDIO_PROVIDER === "openrouter" && key)
+      return openRouter(key, settings.timeoutMs);
+    return (mock ??= mockAudioProvider({
+      format: { sampleRate: settings.sampleRate, channels: settings.channels },
+    }));
+  };
+}
+
+/**
+ * SFX and Music in the local mock stack: the mock Worker's switches plus the
+ * LOCAL_SFX_WORKER_ENABLED / LOCAL_BGM_WORKER_ENABLED opt-ins.
+ */
+export function localAudioGeneration(
+  env: NodeJS.ProcessEnv = process.env,
+  openRouter?: (key: string, timeoutMs: number) => AudioProvider,
+) {
+  const services = enabledAudioServices({
+    sfx: env.LOCAL_SFX_WORKER_ENABLED === "true",
+    bgm: env.LOCAL_BGM_WORKER_ENABLED === "true",
+  });
+  if (
+    deployedDevPreview(env) ||
+    env.AWS_LAMBDA_FUNCTION_NAME ||
+    env.APP_ENV !== "dev" ||
+    env.PROVIDER_MODE !== "mock" ||
+    env.LIVE_GENERATION_ENABLED !== "false" ||
+    !services.length
+  )
+    return undefined;
+  return audioGenerationWorker({
+    services,
+    openProvider: localAudioProvider(env, openRouter),
+    openStore: localOutputStore,
+    settings: () => audioWorkerSettings(env),
+  });
+}
+
+/**
+ * Deployed: the OpenRouter adapter with the stored key, for a new call only
+ * while the service's config flag is on. Reconciliation needs neither.
+ */
+export function deployedAudioProvider(
+  read: typeof runtimeParameter = runtimeParameter,
+  enabled: (service: AudioService) => Promise<boolean> = (service) =>
+    deployedAudioServiceEnabled(service, read),
+  openRouter: (
+    key: string,
+    timeoutMs: number,
+    format: { sampleRate: number; channels: 1 | 2 },
+  ) => AudioProvider = (apiKey, timeoutMs, defaultFormat) =>
+    openRouterAudioProvider({ apiKey, timeoutMs, defaultFormat }),
+): OpenAudioProvider {
+  return async (service, settings) => {
+    if (!(await enabled(service).catch(() => false))) return undefined;
+    const key = await read("secrets/openrouter-api-key").catch(() => undefined);
+    return key?.trim()
+      ? openRouter(key.trim(), settings.timeoutMs, {
+          sampleRate: settings.sampleRate,
+          channels: settings.channels,
+        })
+      : undefined;
+  };
+}
+
+/**
+ * The deployed Worker runs sfx and bgm jobs only with SFX_WORKER_ENABLED /
+ * BGM_WORKER_ENABLED=true in its environment; a new call also needs the
+ * config/sfx-enabled or config/bgm-enabled flag (deployedAudioProvider).
+ */
+export function deployedAudioGeneration(env: NodeJS.ProcessEnv = process.env) {
+  const services = enabledAudioServices({
+    sfx: env.SFX_WORKER_ENABLED === "true",
+    bgm: env.BGM_WORKER_ENABLED === "true",
+  });
+  if (!services.length) return undefined;
+  return audioGenerationWorker({
+    services,
+    openProvider: deployedAudioProvider(),
+    openStore: deployedOutputStore,
+    settings: () => audioWorkerSettings(env),
+  });
+}
+
 export const handler = createWorkerHandler(
   () => (deployedAudioRuntime() ? deployedPool() : getLocalPool()),
   () => (deployedAudioRuntime() ? deployedOutputStore() : localOutputStore()),
   () => (deployedAudioRuntime() ? deployedOutputStore() : localOutputStore()),
   undefined,
   deployedAudioRuntime() ? deployedDialogue() : localMockDialogue(),
-  deployedAudioRuntime() ? deployedVoiceDesign() : localMockVoiceDesign(),
+  itemWorkers(
+    voiceDesignItems(
+      deployedAudioRuntime() ? deployedVoiceDesign() : localMockVoiceDesign(),
+    ),
+    deployedAudioRuntime() ? deployedAudioGeneration() : localAudioGeneration(),
+  ),
 );

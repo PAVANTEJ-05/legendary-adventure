@@ -44,6 +44,9 @@ GRANT EXECUTE ON FUNCTION claim_item_dispatch(uuid,integer), record_item_dispatc
   record_item_voice(uuid,uuid,uuid,integer,text,timestamptz,text,bigint,text,integer),
   settle_item_job(uuid,uuid,uuid), claim_item_reconciliation(uuid,integer),
   recover_item_job(uuid,integer), resolve_item_dead_letter(uuid) TO film_runtime;
+GRANT SELECT ON provider_budgets TO film_runtime;
+GRANT EXECUTE ON FUNCTION record_item_call_cost(uuid,uuid,uuid,integer,text,text,bigint,jsonb,text),
+  record_item_asset(uuid,uuid,uuid,integer,text,bigint,text,bigint,integer,integer) TO film_runtime;
 GRANT EXECUTE ON FUNCTION check_voice_capacity(uuid,text,integer), pick_voice(uuid,uuid),
   resolve_voice_candidates(uuid,uuid), trash_voice(uuid,uuid), restore_voice(uuid,uuid),
   rename_voice(uuid,uuid,text), record_voice_use(uuid,uuid), record_voice_expiry(uuid,uuid,timestamptz),

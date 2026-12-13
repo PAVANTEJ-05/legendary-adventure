@@ -229,6 +229,22 @@ LOCAL_VOICE_DESIGN_WORKER_ENABLED=true LOCAL_VOICE_DESIGN_PROVIDER=gemini script
   cd backend && GEMINI_API_KEY=<key> node --import tsx scripts/import-global-voices.ts --admin <user id> --local --dry-run
   ```
 
+## Sound effects and Music
+
+Sound effects (`sfx`) and Music (`bgm`) use Seed Audio 1.5 through OpenRouter. The spec is [Phase 8: SFX and Music](docs/plans/phase-8-sfx-music.md). Both are off until priced, and the local Worker runs them only on request:
+
+```bash
+scripts/local migrate                    # applies 0024 (provider_budgets) to the local database
+scripts/local seed-audio-pricing 30      # prices sfx (30 s hold) and bgm (45 s hold), $30 a month of OpenRouter budget
+LOCAL_SFX_WORKER_ENABLED=true LOCAL_BGM_WORKER_ENABLED=true scripts/local worker                                   # mock audio, free
+LOCAL_SFX_WORKER_ENABLED=true LOCAL_BGM_WORKER_ENABLED=true LOCAL_AUDIO_PROVIDER=openrouter scripts/local worker  # real OpenRouter, costs money
+```
+
+- `LOCAL_SFX_WORKER_ENABLED` and `LOCAL_BGM_WORKER_ENABLED` default to `false`. A job of a service that is off is skipped and refunds at its dispatch deadline.
+- `LOCAL_AUDIO_PROVIDER` defaults to `mock`: a free in-memory provider that returns a synthetic tone and never touches the network. `openrouter` reads `OPENROUTER_API_KEY` from `backend/.env`; without it the Worker refuses to start. Each job is one real Seed Audio call, about $0.15 per generated minute plus OpenRouter's 5.5% fee. The key is never logged.
+- `seed-audio-pricing` runs the operator script against the local database. It is idempotent; the USD amount only applies to months that have no budget row yet. Locally, the pricing rule's `enabled` flag is the only gate on new jobs.
+- Deployed, two switches apply per service. The Worker runs `sfx` and `bgm` jobs only with `SFX_WORKER_ENABLED` / `BGM_WORKER_ENABLED=true` (CDK: `FILM_ASSETS_SFX_WORKER_ENABLED`, `FILM_ASSETS_BGM_WORKER_ENABLED`, default `false`). A new call also needs `<prefix>/config/sfx-enabled` or `<prefix>/config/bgm-enabled` set to `true` and the `<prefix>/secrets/openrouter-api-key` SecureString. While a flag is off or unreadable, the deployed API answers 503 `SERVICE_DISABLED` for new jobs of that service. The runbook is "Turn on Sound effects and Music" in [infra/README.md](infra/README.md).
+
 ## What the tests establish
 
 - Native local verification passed with PostgreSQL 17.7, the pinned AWS Emulator, actual API and Worker bundles, signed JWTs, FFmpeg and the full start, seed, reset and shutdown lifecycle.

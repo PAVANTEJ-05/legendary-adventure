@@ -25,11 +25,16 @@ export async function loadCatalog() {
 export const getService = (name: string) =>
   catalog.services.find((s) => s.service === name) || null;
 
-/** A service is usable when it is enabled and has at least one model. */
-export const isEnabled = (name: string) => {
-  const s = getService(name);
+/** A service is usable when the catalog enables it and it has at least one model. */
+export const serviceEnabled = (
+  cat: { services?: any[] } | null | undefined,
+  name: string,
+) => {
+  const s = (cat?.services || []).find((x) => x?.service === name);
   return Boolean(s?.enabled && s.models?.length);
 };
+
+export const isEnabled = (name: string) => serviceEnabled(catalog, name);
 
 export const getModels = (name: string): any[] =>
   getService(name)?.models || [];

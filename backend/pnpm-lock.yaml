@@ -14,6 +14,9 @@ importers:
       '@codegenie/serverless-express':
         specifier: 4.17.0
         version: 4.17.0
+      '@openrouter/sdk':
+        specifier: 1.5.207
+        version: 1.5.207
       dotenv:
         specifier: ^18.0.10
         version: 18.0.10
@@ -730,6 +733,9 @@ packages:
   '@noble/hashes@1.8.0':
     resolution: {integrity: sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==}
     engines: {node: ^14.21.3 || >=16}
+
+  '@openrouter/sdk@1.5.207':
+    resolution: {integrity: sha512-H2YdDsQBfHE0p2go+8iO6PUWqelr17RZlCRS+J7aTHYTYK90WzLhBZhYhV4kaaZ5PKoUZMfWO7FYxmQg6mC/1A==}
 
   '@paralleldrive/cuid2@2.3.1':
     resolution: {integrity: sha512-XO7cAxhnTZl0Yggq6jOgjiOHhbgcO4NqFqwSmQpjK3b6TEE6Uj/jfSk6wzYyemh3+I0sHirKSetjQwn5cZktFw==}
@@ -2601,6 +2607,10 @@ snapshots:
   '@keyv/serialize@1.1.1': {}
 
   '@noble/hashes@1.8.0': {}
+
+  '@openrouter/sdk@1.5.207':
+    dependencies:
+      zod: 4.1.12
 
   '@paralleldrive/cuid2@2.3.1':
     dependencies:

@@ -93,7 +93,8 @@ test("VDA-01 happy path: the statements run in admitJob's order", async () => {
   ].map((match) => fake.calls.findIndex(match));
   expect(order.every((at) => at >= 0)).toBe(true);
   expect([...order].sort((a, b) => a - b)).toEqual(order);
-  expect(fake.find(/lock_generation_provider\('gemini'\)/)).toHaveLength(1);
+  expect(fake.find(/lock_generation_provider\(\$1\)/)).toHaveLength(1);
+  expect(fake.calls.find(vd.provider)?.values).toEqual(["gemini"]);
   expect(fake.calls.find(vd.capacity)?.values).toEqual([ORG, "gemini", 2]);
   expect(fake.calls.find(vd.reserve)?.values).toEqual([JOB, ORG]);
 });

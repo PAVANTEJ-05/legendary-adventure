@@ -107,9 +107,13 @@ const HIDDEN = [
 /** The select list minus the CASE that yields voice_design `variants`. */
 const variantsExpression =
   /CASE WHEN service='voice_design' AND billing_details->>'schema_version'='3'\s+THEN \(billing_details->>'items'\)::int END AS variants/;
+/** The CASE that yields sfx and bgm `held_output_ms` (the reserved clip length). */
+const heldExpression =
+  /CASE WHEN service IN \('sfx','bgm'\) THEN \(billing_details->>'max_output_ms'\)::int END AS held_output_ms/;
 const withoutVariants = (text: string) => {
   expect(text).toMatch(variantsExpression);
-  return text.replace(variantsExpression, "");
+  expect(text).toMatch(heldExpression);
+  return text.replace(variantsExpression, "").replace(heldExpression, "");
 };
 const isJob = (c: QueryCall) => /\bjobs\b/i.test(c.text);
 /** Org access query: a select naming memberships (these routes open no transaction). */
@@ -203,7 +207,7 @@ test("JS-02 One job: hidden columns are never selected", async () => {
   const res = await call({ path: onePath(J3) });
   expect(res.status).toBe(200);
   const [statement] = fake.calls.filter(isJob);
-  // billing_details is read only to derive voice_design `variants`; it is not returned.
+  // billing_details is read only to derive `variants` and `held_output_ms`; it is not returned.
   const named = HIDDEN.filter((col) =>
     literal(col).test(withoutVariants(statement.text)),
   );
@@ -302,7 +306,7 @@ test("JS-14 List: hidden columns are never selected", async () => {
   const res = await call({ path: listPath });
   expect(res.status).toBe(200);
   const [statement] = fake.calls.filter(isJob);
-  // billing_details is read only to derive voice_design `variants`; it is not returned.
+  // billing_details is read only to derive `variants` and `held_output_ms`; it is not returned.
   const named = HIDDEN.filter((col) =>
     literal(col).test(withoutVariants(statement.text)),
   );
@@ -367,21 +371,34 @@ test("JS-18 List: a project of another org gives an empty page and sends OTHER_P
   expectOnlyPostgres(deps);
 });
 
-test("JS-19 List: there is no filter by status", async () => {
+test("JS-19 List: the status filter narrows the same statement", async () => {
   // Arrange: record V list's statement on a separate pool as the reference.
   const reference = basePool().respond((c) => isJob(c), [J7row, J6row, J3row]);
   await jobStatusHandler(reference).call({ path: listPath });
   const [vStatement] = reference.calls.filter(isJob);
   for (const spy of awsSends) spy.mockClear();
-  fake.respond((c) => isJob(c), [J7row, J6row, J3row]);
+  fake.respond((c) => isJob(c), [J3row]);
   const { call, deps } = arrange();
-  const res = await call({ path: listPath, query: { status: "FAILED" } });
+  const res = await call({
+    path: listPath,
+    query: { status: "ACCEPTED,PROCESSING" },
+  });
   expect(res.status).toBe(200);
-  expect(res.body).toEqual({ items: [J7row, J6row, J3row], next_cursor: null });
+  expect(res.body).toEqual({ items: [J3row], next_cursor: null });
   const statements = fake.calls.filter(isJob);
   expect(statements).toHaveLength(1);
+  // Same statement and values; only the status parameter is set.
   expect(statements[0].text).toBe(vStatement.text);
-  expect(statements[0].values).toEqual(vStatement.values);
+  expect(statements[0].text).toContain("status = ANY($6)");
+  expect(statements[0].values!.slice(0, 5)).toEqual(
+    vStatement.values!.slice(0, 5),
+  );
+  expect(vStatement.values![5]).toBeNull();
+  expect(statements[0].values![5]).toEqual(["ACCEPTED", "PROCESSING"]);
+  // An unknown status is refused, not ignored.
+  expect(
+    (await call({ path: listPath, query: { status: "ACTIVE" } })).status,
+  ).toBe(400);
   expectOnlyPostgres(deps);
 });
 

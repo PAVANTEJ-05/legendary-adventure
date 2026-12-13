@@ -18,14 +18,22 @@ import {
   DEV_TTS_VOICE,
   canEditLibrary,
   SUPPORTS,
+  canFilterJobsByStatus,
   devTtsPreview,
 } from "@/lib/config";
 import { emit, useOn } from "@/lib/bus";
 import { api, errorText, fmtCredits, newKey } from "@/lib/api";
 import { orgPath } from "@/lib/org";
 import { getModels, loadCatalog, priceLabel } from "@/lib/catalog";
-import { ACTIVE, unfinishedJobs, watchJob } from "@/lib/jobs";
-import { getBalance } from "@/lib/credits";
+import {
+  ACTIVE,
+  getActiveJobs,
+  loadActiveJobs,
+  unfinishedJobs,
+  watchJob,
+} from "@/lib/jobs";
+import { getBalance, loadBalance } from "@/lib/credits";
+import { generationBlock, sharedSubmitText } from "@/lib/audio";
 import { loadDesigned, loadLibrary, pickVoice } from "@/lib/voices";
 import { TAGS } from "@/lib/tokens";
 import {
@@ -66,6 +74,9 @@ import {
   type Block,
   type Script,
 } from "@/components/speak/script";
+
+/** The services whose jobs this page follows: speech and dialogue are both tts. */
+const SPEAK_SERVICES = ["tts"];
 
 type Takes =
   | { items: any[]; autoplay: string | null }
@@ -468,10 +479,13 @@ export default function SpeakPage({ active }: { active: boolean }) {
   const jobs = [...tracked.values()];
   const activeJob = jobs.find((j) => ACTIVE.includes(j.status)) || null;
   const checking = jobs.filter((j) => j.status === "RECONCILING");
-  const balance = getBalance();
-  const noCredits = Boolean(
-    balance && !Number(balance.available) && !Number(balance.reserved),
-  );
+  // A balance at or below zero, short of the estimate's maximum (what a speech job holds), or 3 jobs running in
+  // the org: Generate waits, and the note says why.
+  const block = generationBlock({
+    balance: getBalance(),
+    needed: est?.maximum_credits,
+    activeJobs: getActiveJobs(),
+  });
 
   function buildPayload(maxCredits: string) {
     if (!req) throw new Error("Write something for the voice to say.");
@@ -509,7 +523,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
     if (
       busyRef.current ||
       activeJob ||
-      noCredits ||
+      block ||
       (!preview && !SUPPORTS.catalog)
     )
       return;
@@ -558,20 +572,27 @@ export default function SpeakPage({ active }: { active: boolean }) {
       emit("job-accepted", job);
       watchJob(job.id, job);
     } catch (err) {
-      onSubmitError(err);
+      await onSubmitError(err);
     } finally {
       setBusy(false);
     }
   }
 
-  function onSubmitError(err: any) {
+  async function onSubmitError(err: any) {
     switch (err.code) {
-      case "INSUFFICIENT_CREDITS":
-        showError(err, { href: "/settings/credits", text: "See credits" });
+      case "INSUFFICIENT_CREDITS": {
+        // The balance may have gone below zero since it was loaded: say why when it has.
+        const latest = await loadBalance();
+        showError(sharedSubmitText(err, latest) ?? err, {
+          href: "/settings/credits",
+          text: "See credits",
+        });
         break;
+      }
       case "ACTIVE_JOB_EXISTS":
-        showError(err);
+        showError(sharedSubmitText(err) ?? err);
         restoreJobs();
+        loadActiveJobs();
         break;
       case "MODEL_DISABLED":
         showError(err);
@@ -586,11 +607,12 @@ export default function SpeakPage({ active }: { active: boolean }) {
     }
   }
 
-  /** Pick up jobs still running in this org: after a reload, an org switch, or ACTIVE_JOB_EXISTS. */
+  /** Pick up this org's speech jobs still running: after a reload, an org switch, or ACTIVE_JOB_EXISTS. Jobs
+   *  of other pages (voice design, sound effects, music) are theirs to follow. */
   async function restoreJobs() {
-    if (!SUPPORTS.jobStatusFilter) return; // the jobs list cannot be filtered to running jobs
+    if (!canFilterJobsByStatus()) return; // the jobs list cannot be filtered to running jobs
     try {
-      const found = await unfinishedJobs();
+      const found = await unfinishedJobs(SPEAK_SERVICES);
       setTracked((prev) => {
         const next = new Map(prev);
         for (const job of found) next.set(job.id, job);
@@ -634,7 +656,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
         : `Generating… ${secondsSince(activeJob.created_at)} s`;
   const noCatalog = !SUPPORTS.catalog && !preview;
   const submitDisabled =
-    busy || Boolean(activeJob) || noCredits || !model || noCatalog;
+    busy || Boolean(activeJob) || Boolean(block) || !model || noCatalog;
 
   // The line above the Generate button follows the org's jobs.
   const notes: string[] = [];
@@ -650,8 +672,13 @@ export default function SpeakPage({ active }: { active: boolean }) {
         ? "An earlier take is being checked. Its credits stay held for up to 15 minutes."
         : `${checking.length} earlier takes are being checked. Their credits stay held for up to 15 minutes.`,
     );
-  if (noCredits)
-    notes.push("You have no credits yet. Ask your administrator to add some.");
+  // The reason Generate waits, unless the error above already says it (or this page's own job is running).
+  const blockNote =
+    block &&
+    block.text !== error?.text &&
+    !(block.reason === "busy" && activeJob)
+      ? block
+      : null;
 
   // ---------------------------------------------------------------------------
   // Takes: the latest speech clips in the current project
@@ -723,6 +750,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
     if (!active) return;
     loadDesigned().catch(() => {});
     loadLibrary().catch(() => {});
+    loadActiveJobs();
   }, [active]);
 
   useOn("projects", () => {
@@ -748,6 +776,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
   });
   useOn("catalog", rerender);
   useOn("balance", rerender);
+  useOn("active-jobs", rerender);
   useOn("job-update", (job) => {
     if (tracked.has(job.id))
       setTracked((prev) => new Map(prev).set(job.id, job));
@@ -952,11 +981,22 @@ export default function SpeakPage({ active }: { active: boolean }) {
             className="form-note"
             id="speak-job"
             role="status"
-            hidden={!notes.length}
+            hidden={!notes.length && !blockNote}
           >
             {notes.map((t) => (
               <p key={t}>{t}</p>
             ))}
+            {blockNote ? (
+              <p>
+                {blockNote.text}
+                {blockNote.reason === "busy" ? null : (
+                  <>
+                    {" "}
+                    <Link href="/settings/credits">See credits</Link>
+                  </>
+                )}
+              </p>
+            ) : null}
           </div>
 
           <div className="composer-foot">

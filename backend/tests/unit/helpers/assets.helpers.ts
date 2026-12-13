@@ -87,7 +87,10 @@ export function sentWord(call: QueryCall, value: string): boolean {
 
 /** Text between SET and WHERE of an UPDATE (normalised). */
 export function setClause(call: QueryCall): string {
-  const t = norm(call.text);
+  const full = norm(call.text);
+  // The RETURNING projection may hold its own subquery "where"; drop it first.
+  const returning = full.lastIndexOf(" returning ");
+  const t = returning >= 0 ? full.slice(0, returning) : full;
   // A SET may hold a nested "where" (inside a CASE); the top-level WHERE is the last one.
   const start = t.indexOf(" set ");
   const lastWhere = t.lastIndexOf(" where ");

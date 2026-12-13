@@ -566,7 +566,8 @@ test("allows three active jobs per org and refuses the fourth with the same 409"
   const fourth = await submit("fourth").expect(409);
   expect(fourth.body.error).toMatchObject({
     code: "ACTIVE_JOB_LIMIT",
-    message: "An active generation already exists",
+    message:
+      "You can run up to 3 generations at a time. Wait for one to finish, then try again.",
   });
   // A replay of an admitted job is still answered while the org is full.
   await submit("allowed-0").expect(202);

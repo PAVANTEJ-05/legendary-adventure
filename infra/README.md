@@ -138,6 +138,7 @@ export AWS_REGION=ap-southeast-2 AWS_DEFAULT_REGION=ap-southeast-2 FILM_ASSETS_S
 export FILM_ASSETS_PHASE4_DEV_PREVIEW=false FILM_ASSETS_MAINTENANCE_SMOKE=false
 export FILM_ASSETS_WORKER_MEMORY_MB=512 FILM_ASSETS_PRODUCTION_AUDIO=true
 export FILM_ASSETS_VOICE_DESIGN_WORKER_ENABLED=true
+export FILM_ASSETS_SFX_WORKER_ENABLED=true FILM_ASSETS_BGM_WORKER_ENABLED=true
 export FILM_ASSETS_CALLBACK_URL="${FILM_ASSETS_FRONTEND_ORIGIN}/auth/callback"
 export FILM_ASSETS_LOGOUT_URL="$FILM_ASSETS_FRONTEND_ORIGIN"
 unset FILM_ASSETS_COGNITO_PREFIX FILM_ASSETS_GOOGLE_CLIENT_ID FILM_ASSETS_GOOGLE_SECRET_VERSION
@@ -238,7 +239,7 @@ JS
 )
 ```
 
-For this release expect 24 hashes (`0000` through `0023`, Voice Design). Test the pooled `film_runtime` login separately with `SELECT current_user, current_database()` and a query against a granted table. Confirm the role lacks Neon admin membership and write access to identity columns. Use the pooled URL in the production Lambda secret.
+For this release expect 25 hashes (`0000` through `0024`; `0023` adds Voice Design and `0024` adds Sound effects, Music and the OpenRouter budget). Test the pooled `film_runtime` login separately with `SELECT current_user, current_database()` and a query against a granted table. Confirm the role lacks Neon admin membership and write access to identity columns. Use the pooled URL in the production Lambda secret.
 
 ### Bootstrap, review and deploy
 
@@ -325,3 +326,44 @@ Voice Design creates org-owned voices with Gemini at 1200 credits per created sa
 7. **Smoke.** With an authorized funded test account, design one voice with one variant. Expect 1200 credits charged once, a preview that plays, Keep that leaves an ACTIVE voice, and that voice usable in Speak. Check that the Worker logs and the voice design alarms are quiet.
 
 To pause, set `/film-assets/prod/config/voice-design-enabled` to `false`. Admission then refuses new designs with `SERVICE_DISABLED`, while existing voices, keep-alive, purge and recovery continue. Check the flag after every stack deploy. Dev and prod share one Gemini project, so their designed voices count against the same Google voice limit; `voice_provider_slots` (200) is per database.
+
+### Turn on Sound effects and Music
+
+Sound effects (`sfx`) and Music (`bgm`) make one WAV clip from a text prompt with Seed Audio 1.5 through OpenRouter. They are charged 2200 credits per minute of the measured clip. The hold is 1100 credits for Sound effects (30 s) and 1650 for Music (45 s); a shorter clip refunds the difference and a longer one is charged the extra, even below a zero balance, up to 13,200 credits (6 minutes). They have their own monthly OpenRouter budget ($30 at launch). Both ship with the stack but stay off until each step below is done. [Plan](../docs/plans/phase-8-sfx-music.md)
+
+0. **Go or no-go.** Confirm that the BytePlus Seed Audio terms allow commercial use of the outputs. [BytePlus terms](https://docs.byteplus.com/en/docs/legal/docs-terms-of-service) Also confirm that the business accepts that the provider keeps prompts (there is no zero data retention). If either answer is no, stop here.
+1. **Key.** In the OpenRouter dashboard, create a prod-only API key with a credit limit. Keep it separate from the dev key. Store it under the stack's `RuntimeSecretsKeyArn` in a private terminal, without echoing it:
+
+   ```bash
+   RUNTIME_SECRETS_KEY_ARN="$(aws cloudformation describe-stacks --stack-name FilmAssets-prod \
+     --query "Stacks[0].Outputs[?OutputKey=='RuntimeSecretsKeyArn'].OutputValue" --output text)"
+   read -rsp 'OpenRouter prod key: ' OPENROUTER_API_KEY; printf '\n'
+   aws ssm put-parameter --name /film-assets/prod/secrets/openrouter-api-key --type SecureString --key-id "$RUNTIME_SECRETS_KEY_ARN" --value "$OPENROUTER_API_KEY" --overwrite
+   unset OPENROUTER_API_KEY
+   ```
+
+   Only the Worker can read this key. The API cannot.
+2. **Database.** Before deploying, apply migration `0024` and the updated `backend/scripts/runtime-grants.sql` as the migration owner, as in step 1. Expect 25 journal rows.
+3. **Deploy.** Deploy with `FILM_ASSETS_SFX_WORKER_ENABLED=true` and `FILM_ASSETS_BGM_WORKER_ENABLED=true`, which are set in the production target above. Then verify that the Worker has `SFX_WORKER_ENABLED=true`, `BGM_WORKER_ENABLED=true` and `OPENROUTER_AUDIO_TIMEOUT_MS=110000`, and that `/film-assets/prod/config/sfx-enabled` and `/film-assets/prod/config/bgm-enabled` read `false`. To change the call timeout, set `FILM_ASSETS_OPENROUTER_AUDIO_TIMEOUT_MS`. It must stay more than 20 s under the 150 s Worker timeout, so synth rejects 130000 or more.
+4. **Price and budget.** In the verified direct owner session, run with the monthly OpenRouter cap in USD (30 at launch):
+
+   ```bash
+   psql "$DIRECT_OWNER_URL" -X -v ON_ERROR_STOP=1 -v openrouter_budget_usd=30 -f backend/scripts/sfx-music-pricing.sql
+   ```
+
+   The readback must show two enabled rules at 2200 credits, holds of 30000 and 45000 ms, the `openrouter` control enabled, and 12 budget months. The script is safe to run again.
+5. **Frontend.** Redeploy Vercel production from the same revision. The hosted catalog then adds the backend's `sfx` and `bgm` services.
+6. **Open.** Turn on each service and read the flags back:
+
+   ```bash
+   aws ssm put-parameter --name /film-assets/prod/config/sfx-enabled --type String --value true --overwrite
+   aws ssm put-parameter --name /film-assets/prod/config/bgm-enabled --type String --value true --overwrite
+   aws ssm get-parameter --name /film-assets/prod/config/sfx-enabled --query Parameter.Value --output text
+   aws ssm get-parameter --name /film-assets/prod/config/bgm-enabled --query Parameter.Value --output text
+   ```
+
+7. **Smoke.** With an authorized funded test account, run one Sound effects job and one Music job. Expect at most 1100 and 1650 credits. Confirm that each clip plays. Confirm that each charge equals `ceil(measured ms × 2200 / 60000)`, and compare the cost with the OpenRouter dashboard. Check that the Worker logs and the `AudioGenerationCallFailed` alarm are quiet.
+
+The first paid call to OpenRouter (the provider probe in the plan) is run by the operator, not by Claude.
+
+To pause a service, set its flag to `false`. Admission then refuses new jobs with `SERVICE_DISABLED`, and the Worker makes no new calls. Check the flags after every stack deploy. Each month needs its budget row before jobs can run there. The script adds 12 months, so run it again every year.

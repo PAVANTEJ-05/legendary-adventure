@@ -1,2 +1,4 @@
 allowBuilds:
+  # Its postinstall only type-checks (node scripts/check-types.js || true).
+  '@openrouter/sdk': false
   esbuild: true

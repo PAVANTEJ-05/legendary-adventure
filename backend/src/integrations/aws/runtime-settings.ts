@@ -32,6 +32,9 @@ type RuntimeParameter =
   | "config/live-generation-enabled"
   | "config/gemini-dialogue-enabled"
   | "config/voice-design-enabled"
+  | "secrets/openrouter-api-key"
+  | "config/sfx-enabled"
+  | "config/bgm-enabled"
   | "config/gemini-preview-job"
   | "config/gemini-dialogue-org";
 
@@ -70,6 +73,18 @@ export async function deployedDialogueEnabled(
 // Off the deployed Lambda the parameter reads as undefined: disabled.
 export async function deployedVoiceDesignEnabled(read = runtimeParameter) {
   return (await read("config/voice-design-enabled")) === "true";
+}
+
+/** SFX and Music (phase 8) ship to dev and prod behind their own flags. */
+export async function deployedAudioServiceEnabled(
+  service: "sfx" | "bgm",
+  read = runtimeParameter,
+) {
+  return (
+    (await read(
+      service === "sfx" ? "config/sfx-enabled" : "config/bgm-enabled",
+    )) === "true"
+  );
 }
 
 let opening: Promise<ReturnType<typeof createPool> | undefined> | undefined;

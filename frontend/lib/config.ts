@@ -96,6 +96,11 @@ export function canExportMp3() {
   );
 }
 
+// ?status= on the jobs list (backend 0024): the org's active-job count, and picking up a running job after a reload.
+export function canFilterJobsByStatus() {
+  return SUPPORTS.jobStatusFilter || !READ_ONLY || productionWorkspace();
+}
+
 // What the real backend supports today (docs/openapi.yaml). The mock supports everything, so the UI can still be
 // designed against the full feature set. A feature whose flag is false is shown faded and cannot be used; nothing
 // is filled in by the frontend. When the backend adds the route, set its flag to true.
@@ -105,7 +110,7 @@ export const SUPPORTS = {
   voiceLibrary: MOCK || LOCAL, // GET /v1/catalog/voices
   dialogue: MOCK || LOCAL, // more than one block or speaker per take (TTS input is one text, one voice, one style)
   jobDetails: MOCK, // script summary, voices and input on jobs and clips; Reuse needs the input
-  jobStatusFilter: MOCK, // ?status= on the jobs list, to pick up a running job after a reload
+  jobStatusFilter: MOCK, // ?status= on the jobs list in every mode: see canFilterJobsByStatus()
   jobAsset: MOCK, // asset_id on a finished job, to play the new take straight away
   creditHistory: MOCK, // GET .../credits/ledger
   clipSearch: MOCK, // ?q= on the assets list

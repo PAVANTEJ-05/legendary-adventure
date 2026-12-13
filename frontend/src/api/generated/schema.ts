@@ -1005,8 +1005,17 @@ export interface operations {
         };
         content: {
           "application/json": {
+            /** @description Below zero only after a Sound effect or Music clip ran longer than its hold */
             available: string;
             reserved: string;
+            /** @description The latest extra charge for a clip longer than its hold, in the last 30 days */
+            last_overage: {
+              /** Format: uuid */
+              job_id: string;
+              service: string;
+              credits: string;
+              created_at: string;
+            } | null;
           };
         };
       };
@@ -1114,6 +1123,8 @@ export interface operations {
         limit?: number;
         cursor?: string;
         project_id?: string | "unfiled";
+        service?: string;
+        status?: string;
       };
       header?: never;
       path: {
@@ -1773,6 +1784,8 @@ export interface operations {
         limit?: number;
         cursor?: string;
         project_id?: string | "unfiled";
+        service?: string;
+        status?: string;
       };
       header?: never;
       path: {
@@ -2145,6 +2158,8 @@ export interface operations {
         limit?: number;
         cursor?: string;
         project_id?: string | "unfiled";
+        service?: string;
+        status?: string;
       };
       header?: never;
       path: {
@@ -2168,6 +2183,7 @@ export interface operations {
               job_id: string;
               /** Format: uuid */
               project_id: string | null;
+              service: string;
               title: string | null;
               media_type: string;
               bytes: string;
@@ -2180,6 +2196,10 @@ export interface operations {
               trashed_at: string | null;
               /** Format: date-time */
               purge_after: string | null;
+              /** @description Extra credits charged because the clip ran longer than its hold (sfx, bgm) */
+              overage_credits: string | null;
+              /** @description The clip length the job reserved (sfx, bgm) */
+              held_output_ms: number | null;
             }[];
             /** Format: uuid */
             next_cursor: string | null;
@@ -2309,6 +2329,7 @@ export interface operations {
             job_id: string;
             /** Format: uuid */
             project_id: string | null;
+            service: string;
             title: string | null;
             media_type: string;
             bytes: string;
@@ -2321,6 +2342,10 @@ export interface operations {
             trashed_at: string | null;
             /** Format: date-time */
             purge_after: string | null;
+            /** @description Extra credits charged because the clip ran longer than its hold (sfx, bgm) */
+            overage_credits: string | null;
+            /** @description The clip length the job reserved (sfx, bgm) */
+            held_output_ms: number | null;
           };
         };
       };
@@ -2570,6 +2595,7 @@ export interface operations {
             job_id: string;
             /** Format: uuid */
             project_id: string | null;
+            service: string;
             title: string | null;
             media_type: string;
             bytes: string;
@@ -2582,6 +2608,10 @@ export interface operations {
             trashed_at: string | null;
             /** Format: date-time */
             purge_after: string | null;
+            /** @description Extra credits charged because the clip ran longer than its hold (sfx, bgm) */
+            overage_credits: string | null;
+            /** @description The clip length the job reserved (sfx, bgm) */
+            held_output_ms: number | null;
           };
         };
       };
@@ -2689,6 +2719,8 @@ export interface operations {
         limit?: number;
         cursor?: string;
         project_id?: string | "unfiled";
+        service?: string;
+        status?: string;
       };
       header?: never;
       path: {
@@ -2712,6 +2744,7 @@ export interface operations {
               job_id: string;
               /** Format: uuid */
               project_id: string | null;
+              service: string;
               title: string | null;
               media_type: string;
               bytes: string;
@@ -2724,6 +2757,10 @@ export interface operations {
               trashed_at: string | null;
               /** Format: date-time */
               purge_after: string | null;
+              /** @description Extra credits charged because the clip ran longer than its hold (sfx, bgm) */
+              overage_credits: string | null;
+              /** @description The clip length the job reserved (sfx, bgm) */
+              held_output_ms: number | null;
             }[];
             /** Format: uuid */
             next_cursor: string | null;
@@ -3068,6 +3105,8 @@ export interface operations {
         limit?: number;
         cursor?: string;
         project_id?: string | "unfiled";
+        service?: string;
+        status?: string;
       };
       header?: never;
       path: {
@@ -3104,6 +3143,8 @@ export interface operations {
               created_at: string;
               /** @description voice_design jobs only: the requested number of variants */
               variants?: number;
+              /** @description sfx and bgm jobs only: the clip length reserved; longer is charged extra */
+              held_output_ms?: number;
             }[];
             /** Format: uuid */
             next_cursor: string | null;
@@ -3271,6 +3312,26 @@ export interface operations {
               /** @default 2 */
               variants?: number;
               max_authorized_credits: string;
+            }
+          | {
+              /** @enum {string} */
+              service: "sfx";
+              /** Format: uuid */
+              project_id?: string;
+              prompt: string;
+              /** @description The clip length to ask for, in seconds. Omitted: no length is asked and the default length is held */
+              duration_seconds?: number;
+              max_authorized_credits: string;
+            }
+          | {
+              /** @enum {string} */
+              service: "bgm";
+              /** Format: uuid */
+              project_id?: string;
+              prompt: string;
+              /** @description The clip length to ask for, in seconds. Omitted: no length is asked and the default length is held */
+              duration_seconds?: number;
+              max_authorized_credits: string;
             };
       };
     };
@@ -3311,6 +3372,22 @@ export interface operations {
                 reserved_credits: string;
                 /** @enum {string} */
                 service: "voice_design";
+              }
+            | {
+                /** Format: uuid */
+                job_id: string;
+                /** @enum {string} */
+                status:
+                  | "ACCEPTED"
+                  | "PROCESSING"
+                  | "RECONCILING"
+                  | "COMPLETED"
+                  | "FAILED";
+                /** @enum {string} */
+                settlement_status: "RESERVED" | "SETTLED" | "RELEASED";
+                reserved_credits: string;
+                /** @enum {string} */
+                service: "sfx" | "bgm";
               };
         };
       };
@@ -3402,6 +3479,17 @@ export interface operations {
                     pricing_version: number;
                     per_item_credits: string;
                     variants: number;
+                  }
+                | {
+                    /** @description Reserved at admission: the held length (max_output_ms) */
+                    estimated_credits: string;
+                    /** @description The most the job can be charged (provider_max_output_ms); authorize at least this */
+                    max_credits: string;
+                    pricing_version: number;
+                    credits_per_minute: string;
+                    /** @description The held length; a longer clip is charged per minute past it */
+                    max_output_ms: number;
+                    provider_max_output_ms: number;
                   };
             };
           };
@@ -3479,6 +3567,8 @@ export interface operations {
             created_at: string;
             /** @description voice_design jobs only: the requested number of variants */
             variants?: number;
+            /** @description sfx and bgm jobs only: the clip length reserved; longer is charged extra */
+            held_output_ms?: number;
           };
         };
       };
@@ -3996,6 +4086,24 @@ export interface operations {
               base_voice?: string;
               /** @default 2 */
               variants?: number;
+            }
+          | {
+              /** @enum {string} */
+              service: "sfx";
+              /** Format: uuid */
+              project_id?: string;
+              prompt: string;
+              /** @description The clip length to ask for, in seconds. Omitted: no length is asked and the default length is held */
+              duration_seconds?: number;
+            }
+          | {
+              /** @enum {string} */
+              service: "bgm";
+              /** Format: uuid */
+              project_id?: string;
+              prompt: string;
+              /** @description The clip length to ask for, in seconds. Omitted: no length is asked and the default length is held */
+              duration_seconds?: number;
             };
       };
     };
@@ -4018,6 +4126,17 @@ export interface operations {
                 pricing_version: number;
                 per_item_credits: string;
                 variants: number;
+              }
+            | {
+                /** @description Reserved at admission: the held length (max_output_ms) */
+                estimated_credits: string;
+                /** @description The most the job can be charged (provider_max_output_ms); authorize at least this */
+                max_credits: string;
+                pricing_version: number;
+                credits_per_minute: string;
+                /** @description The held length; a longer clip is charged per minute past it */
+                max_output_ms: number;
+                provider_max_output_ms: number;
               };
         };
       };

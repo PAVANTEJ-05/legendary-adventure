@@ -164,6 +164,22 @@ export async function purgeWorkspaceStorage(
 
 export async function checkWorkspaceInvariants(pool: Pool) {
   // This is a read-only diagnostic for the local milestone. It never adjusts a balance.
+  try {
+    return await workspaceInvariants(pool, true);
+  } catch (error) {
+    // provider_budgets arrived with migration 0024; older databases have none.
+    if ((error as { code?: unknown })?.code !== "42P01") throw error;
+    return workspaceInvariants(pool, false);
+  }
+}
+
+async function workspaceInvariants(pool: Pool, providerBudgets: boolean) {
+  const providerBudgetMismatches = providerBudgets
+    ? `(SELECT count(*)::int FROM provider_budgets b LEFT JOIN expenses e
+          ON b.month=e.budget_month AND e.budget_provider=b.provider
+        WHERE b.committed_micro_usd<>coalesce(e.committed,0)
+          OR b.reserved_micro_usd<>coalesce(e.reserved,0)) +`
+    : "";
   const { rows } = await pool.query(`
     WITH ledger AS (
       SELECT org_id, sum(available_delta) AS available, sum(reserved_delta) AS reserved
@@ -172,12 +188,15 @@ export async function checkWorkspaceInvariants(pool: Pool) {
       SELECT org_id, sum(authorized_amount) AS reserved FROM credit_reservations
       WHERE status='RESERVED' GROUP BY org_id
     ), expenses AS (
+      -- budget_provider: the provider_budgets row the attempt is held in
+      -- (migration 0024, item_budget_is_provider), or NULL for platform_budgets.
       SELECT a.budget_month,
+        CASE WHEN j.billing_details->>'provider'='openrouter' THEN 'openrouter' END AS budget_provider,
         sum(a.actual_cost_micro_usd) FILTER (WHERE a.cost_status='CONFIRMED'
           OR j.billing_details->>'schema_version'='2') AS committed,
         sum(a.exposure_micro_usd) FILTER (WHERE a.cost_status IN ('EXPOSED','UNKNOWN')) AS reserved
       FROM job_attempts a JOIN jobs j ON j.id=a.job_id
-      WHERE a.budget_month IS NOT NULL GROUP BY a.budget_month
+      WHERE a.budget_month IS NOT NULL GROUP BY 1, 2
     ), dialogue_expenses AS (
       SELECT attempt_id, count(*) AS calls, sum(hold_micro_usd) AS planned,
         sum(actual_micro_usd) AS committed,
@@ -189,9 +208,11 @@ export async function checkWorkspaceInvariants(pool: Pool) {
         LEFT JOIN ledger l USING(org_id) LEFT JOIN holds h USING(org_id)
         WHERE a.available<>coalesce(l.available,0) OR a.reserved<>coalesce(l.reserved,0)
           OR a.reserved<>coalesce(h.reserved,0)) AS wallet_mismatches,
-      (SELECT count(*)::int FROM platform_budgets b LEFT JOIN expenses e ON b.month=e.budget_month
+      (SELECT count(*)::int FROM platform_budgets b LEFT JOIN expenses e
+          ON b.month=e.budget_month AND e.budget_provider IS NULL
         WHERE b.committed_micro_usd<>coalesce(e.committed,0)
           OR b.reserved_micro_usd<>coalesce(e.reserved,0)) +
+      ${providerBudgetMismatches}
       (SELECT count(*)::int FROM job_attempts a JOIN jobs j ON j.id=a.job_id
         LEFT JOIN dialogue_expenses d ON d.attempt_id=a.id
         WHERE j.billing_details->>'schema_version'='2' AND (

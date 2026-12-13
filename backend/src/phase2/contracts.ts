@@ -9,6 +9,18 @@ export const makeListQuery = () =>
     limit: z.coerce.number().int().min(1).max(100).default(30),
     cursor: uuid.optional(),
     project_id: z.union([uuid, z.literal("unfiled")]).optional(),
+    /** Jobs and clips only: comma-separated services, e.g. "sfx,bgm". */
+    service: z
+      .string()
+      .regex(/^[a-z_]{2,32}(,[a-z_]{2,32}){0,9}$/)
+      .optional(),
+    /** Jobs only: comma-separated statuses, e.g. "ACCEPTED,PROCESSING". */
+    status: z
+      .string()
+      .regex(
+        /^(ACCEPTED|PROCESSING|RECONCILING|COMPLETED|FAILED)(,(ACCEPTED|PROCESSING|RECONCILING|COMPLETED|FAILED)){0,4}$/,
+      )
+      .optional(),
   });
 export const listQuery = makeListQuery();
 export const claims = z.object({
@@ -50,6 +62,8 @@ export const assetResponse = z.object({
   id: idValue,
   job_id: idValue,
   project_id: idValue.nullable(),
+  /** The service of the job that made the clip (tts, sfx, bgm). */
+  service: z.string(),
   title: z.string().nullable(),
   media_type: z.string(),
   bytes: decimal,
@@ -58,6 +72,16 @@ export const assetResponse = z.object({
   created_at: time,
   trashed_at: time.nullable(),
   purge_after: time.nullable(),
+  overage_credits: decimal
+    .nullable()
+    .describe(
+      "Extra credits charged because the clip ran longer than its hold (sfx, bgm)",
+    ),
+  held_output_ms: z
+    .number()
+    .int()
+    .nullable()
+    .describe("The clip length the job reserved (sfx, bgm)"),
 });
 export const jobResponse = z.object({
   id: idValue,
@@ -81,10 +105,33 @@ export const jobResponse = z.object({
     .max(100)
     .optional()
     .describe("voice_design jobs only: the requested number of variants"),
+  held_output_ms: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      "sfx and bgm jobs only: the clip length reserved; longer is charged extra",
+    ),
 });
 export const balanceResponse = z.object({
-  available: decimal,
+  available: z
+    .string()
+    .regex(/^-?\d+$/)
+    .describe(
+      "Below zero only after a Sound effect or Music clip ran longer than its hold",
+    ),
   reserved: decimal,
+  last_overage: z
+    .object({
+      job_id: idValue,
+      service: z.string(),
+      credits: decimal,
+      created_at: z.string(),
+    })
+    .nullable()
+    .describe(
+      "The latest extra charge for a clip longer than its hold, in the last 30 days",
+    ),
 });
 export const errorResponse = z.object({
   error: z.object({

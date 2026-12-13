@@ -6,6 +6,7 @@
 // created. Then the variants are played side by side and the user keeps one ("pick"); the others are deleted for
 // good. Shown only when the catalog enables voice_design (Studio fades the page otherwise).
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -17,7 +18,9 @@ import {
 } from "react";
 import { emit, useOn } from "@/lib/bus";
 import { api, errorText, newKey } from "@/lib/api";
+import { generationBlock, sharedSubmitText } from "@/lib/audio";
 import { getModels, isEnabled } from "@/lib/catalog";
+import { getBalance, loadBalance } from "@/lib/credits";
 import {
   DESIGN_WAIT_HINT,
   DESIGN_WAIT_NOTE,
@@ -28,6 +31,7 @@ import {
   designProblem,
   designRequest,
   estimateLine,
+  multiplyCredits,
   outcomeText,
   overQuota,
   pickReducer,
@@ -39,7 +43,12 @@ import {
   type ServerVoice,
   type VariantSlot,
 } from "@/lib/design";
-import { STATUS_LABELS, watchJob } from "@/lib/jobs";
+import {
+  STATUS_LABELS,
+  getActiveJobs,
+  loadActiveJobs,
+  watchJob,
+} from "@/lib/jobs";
 import { orgPath } from "@/lib/org";
 import { store } from "@/lib/store";
 import { toast } from "@/lib/toast";
@@ -148,7 +157,7 @@ const clock = () => Date.now();
 const sortLangs = (codes: string[]) =>
   [...codes].sort((a, b) => languageName(a).localeCompare(languageName(b)));
 
-function GhostWave({ n = 18 }: { n?: number }) {
+export function GhostWave({ n = 18 }: { n?: number }) {
   return (
     <div className="ghost-wave" aria-hidden="true">
       {Array.from({ length: n }, (_, i) => (
@@ -165,7 +174,7 @@ function GhostWave({ n = 18 }: { n?: number }) {
 }
 
 /** Seconds since `started`, ticking once a second. */
-function Elapsed({ started }: { started: number }) {
+export function Elapsed({ started }: { started: number }) {
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((n) => n + 1), 1000);
@@ -208,12 +217,21 @@ export default function DesignPage({ active }: { active: boolean }) {
 
   useOn("catalog", rerender);
   useOn("voices", rerender);
+  useOn("balance", rerender);
+  useOn("active-jobs", rerender);
 
   const limits = designLimits(getModels("voice_design")[0]);
   const variants = limits
     ? Math.min(variantChoice ?? defaultVariants(limits), limits.maxVariants)
     : 1;
   const list = getVoiceList();
+  // A design job holds its whole price (credits per voice x variants) at the start. A balance at or below zero,
+  // less than that, or 3 jobs running in the org: Design waits, and the note says why.
+  const block = generationBlock({
+    balance: getBalance(),
+    needed: limits ? multiplyCredits(limits.creditsPerUnit, variants) : null,
+    activeJobs: getActiveJobs(),
+  });
 
   const ensureLang = (code: string) =>
     setLangs((ls) => (ls.includes(code) ? ls : [...ls, code]));
@@ -257,6 +275,7 @@ export default function DesignPage({ active }: { active: boolean }) {
   // showDesign(): on every visit, add the library's languages to the list and refresh your voices (the quota).
   useEffect(() => {
     if (!active) return;
+    loadActiveJobs();
     loadDesigned().catch(() => {});
     loadLibrary()
       .then((lib) =>
@@ -328,7 +347,8 @@ export default function DesignPage({ active }: { active: boolean }) {
   }
 
   async function submit() {
-    if (busyRef.current || result.kind === "designing") return;
+    // Ctrl + Enter skips the disabled button: the note already says why it cannot start.
+    if (busyRef.current || result.kind === "designing" || block) return;
     setError(null);
     if (!isEnabled("voice_design") || !limits) {
       setError(new Error("Voice design is not available right now."));
@@ -383,8 +403,13 @@ export default function DesignPage({ active }: { active: boolean }) {
       store.set(SAVED_JOB, saved);
       dispatchPick({ type: "cancel" });
       follow(saved, { id: job.job_id, status: job.status });
-    } catch (err) {
-      setError(err);
+    } catch (err: any) {
+      // The 3-job limit, or a balance that went below zero since it was loaded: said as on every page.
+      const latest =
+        err?.code === "INSUFFICIENT_CREDITS" ? await loadBalance() : null;
+      const text = sharedSubmitText(err, latest);
+      setError(text ? new Error(text) : err);
+      if (err?.code === "ACTIVE_JOB_EXISTS") loadActiveJobs();
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -865,6 +890,24 @@ export default function DesignPage({ active }: { active: boolean }) {
           >
             {error ? errorText(error) : null}
           </div>
+          <div
+            className="form-note"
+            id="design-block"
+            role="status"
+            hidden={!block || Boolean(error && block.text === errorText(error))}
+          >
+            {block ? (
+              <p>
+                {block.text}
+                {block.reason === "busy" ? null : (
+                  <>
+                    {" "}
+                    <Link href="/settings/credits">See credits</Link>
+                  </>
+                )}
+              </p>
+            ) : null}
+          </div>
 
           <div className="composer-foot">
             <span className="hint">
@@ -875,7 +918,7 @@ export default function DesignPage({ active }: { active: boolean }) {
               className="btn btn-primary btn-lg"
               id="design-submit"
               title="Ctrl + Enter"
-              disabled={busy || running}
+              disabled={busy || running || Boolean(block)}
             >
               {busy || running ? <span className="spinner" /> : null}
               <span className="btn-text">

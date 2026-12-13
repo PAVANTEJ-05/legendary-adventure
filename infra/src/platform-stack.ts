@@ -131,6 +131,15 @@ export class PlatformStack extends Stack {
         stringValue: "false",
       },
     );
+    // Sound effects and Music stay off until the operator flips each one.
+    const sfxEnabled = new ssm.StringParameter(this, "SfxEnabled", {
+      parameterName: `${parameterPrefix}/config/sfx-enabled`,
+      stringValue: "false",
+    });
+    const bgmEnabled = new ssm.StringParameter(this, "BgmEnabled", {
+      parameterName: `${parameterPrefix}/config/bgm-enabled`,
+      stringValue: "false",
+    });
     const previewJob = config.phase4DevPreview
       ? new ssm.StringParameter(this, "GeminiPreviewJob", {
           parameterName: `${parameterPrefix}/config/gemini-preview-job`,
@@ -206,6 +215,9 @@ export class PlatformStack extends Stack {
         SQS_GENERATION_ARN: generation.queueArn,
         SQS_DLQ_ARN: deadLetter.queueArn,
         VOICE_DESIGN_WORKER_ENABLED: String(config.voiceDesignWorker),
+        SFX_WORKER_ENABLED: String(config.sfxWorker),
+        BGM_WORKER_ENABLED: String(config.bgmWorker),
+        OPENROUTER_AUDIO_TIMEOUT_MS: String(config.openRouterAudioTimeoutMs),
       },
     });
     generation.grantSendMessages(api);
@@ -303,13 +315,21 @@ export class PlatformStack extends Stack {
       api.addToRolePolicy(dialogueSettings);
       worker.addToRolePolicy(dialogueSettings);
     }
-    readSecrets(worker, ["database-url", "gemini-api-key"]);
-    const voiceDesignSettings = new iam.PolicyStatement({
+    readSecrets(worker, [
+      "database-url",
+      "gemini-api-key",
+      "openrouter-api-key",
+    ]);
+    const serviceSettings = new iam.PolicyStatement({
       actions: ["ssm:GetParameter"],
-      resources: [voiceDesignEnabled.parameterArn],
+      resources: [
+        voiceDesignEnabled.parameterArn,
+        sfxEnabled.parameterArn,
+        bgmEnabled.parameterArn,
+      ],
     });
-    api.addToRolePolicy(voiceDesignSettings);
-    worker.addToRolePolicy(voiceDesignSettings);
+    api.addToRolePolicy(serviceSettings);
+    worker.addToRolePolicy(serviceSettings);
     topic.grantPublish(worker);
     const mapping = {
       batchSize: 1,

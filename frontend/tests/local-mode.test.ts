@@ -5,7 +5,9 @@ import test from "node:test";
 
 process.env.NEXT_PUBLIC_AUTH_MODE = "local";
 
-const { LOCAL, SUPPORTS } = await import("../lib/config");
+const { LOCAL, SUPPORTS, canFilterJobsByStatus } = await import(
+  "../lib/config"
+);
 const { handle } = await import("../lib/backend");
 const { setStoreScope } = await import("../lib/store");
 const { localCatalog } = await import("../lib/gemini-tts");
@@ -78,6 +80,10 @@ test("config: local mode has the catalog, the voice library and dialogue", () =>
   // Still not in the backend
   assert.equal(SUPPORTS.jobAsset, false);
   assert.equal(SUPPORTS.jobDetails, false);
+});
+
+test("config: local mode filters jobs by status (the active-job count)", () => {
+  assert.equal(canFilterJobsByStatus(), true);
 });
 
 test("backend: GET /v1/catalog answers the fixed Gemini catalog without calling the backend", async () => {

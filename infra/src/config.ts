@@ -57,6 +57,24 @@ const configSchema = z
       .enum(["true", "false"])
       .default("false")
       .transform((value) => value === "true"),
+    // The Worker routes sfx and bgm jobs only with these on; new jobs also
+    // need the config/sfx-enabled and config/bgm-enabled runtime flags.
+    sfxWorker: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+    bgmWorker: z
+      .enum(["true", "false"])
+      .default("false")
+      .transform((value) => value === "true"),
+    // Kept more than 20 s under the 150 s Worker timeout so the Worker can
+    // record the outcome before Lambda stops it.
+    openRouterAudioTimeoutMs: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .lt(130000)
+      .default(110000),
     productionAudio: z
       .enum(["true", "false"])
       .default("false")
@@ -162,6 +180,9 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     maintenanceSmoke: env.FILM_ASSETS_MAINTENANCE_SMOKE,
     phase4DevPreview: env.FILM_ASSETS_PHASE4_DEV_PREVIEW,
     voiceDesignWorker: env.FILM_ASSETS_VOICE_DESIGN_WORKER_ENABLED,
+    sfxWorker: env.FILM_ASSETS_SFX_WORKER_ENABLED,
+    bgmWorker: env.FILM_ASSETS_BGM_WORKER_ENABLED,
+    openRouterAudioTimeoutMs: env.FILM_ASSETS_OPENROUTER_AUDIO_TIMEOUT_MS,
     productionAudio: env.FILM_ASSETS_PRODUCTION_AUDIO,
     workerMemoryMb: env.FILM_ASSETS_WORKER_MEMORY_MB,
     workerReservedConcurrency: env.FILM_ASSETS_WORKER_RESERVED_CONCURRENCY,

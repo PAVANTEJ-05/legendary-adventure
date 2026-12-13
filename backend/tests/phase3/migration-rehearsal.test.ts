@@ -1,6 +1,7 @@
 // Migration rehearsal for 0021_dialogue_output_finalization,
 // 0022_dialogue_dead_letter_storage (BILLING_PROTOCOL §1, phase 4 plan
-// milestone 4) and 0023_voice_design (docs/plans/phase-6-voice-design.md).
+// milestone 4), 0023_voice_design (docs/plans/phase-6-voice-design.md) and
+// 0024_sfx_music (docs/plans/phase-8-sfx-music.md).
 // Two throwaway databases on the local Postgres:
 //   upgraded  0000..0020 with the runtime grants of that time, the scenario
 //             seed (scripts/seed.ts) plus v1 jobs admitted through the API and
@@ -9,8 +10,9 @@
 //             row must be byte-identical and every in-flight v1 job must still
 //             finish with exactly one SETTLE or RELEASE. Then new in-flight v1
 //             and v2 (dialogue) jobs, 0023 and the full runtime grants, with
-//             the same checks under 0023's service guards.
-//   empty     0000..0023 and the full runtime grants on a fresh database. Its
+//             the same checks under 0023's service guards. Then 0024 and the
+//             full runtime grants, again without changing any existing row.
+//   empty     0000..0024 and the full runtime grants on a fresh database. Its
 //             catalog must match the upgraded one exactly.
 // The shared film_local database is only used as the marker connection that
 // creates and drops these databases.
@@ -118,17 +120,24 @@ const replaced = [
 // voices and job_calls.
 const grantsIn0023 = /services|_item_|voice|job_calls/;
 const grants0023 = 6;
+// Grants that arrived with 0024 (SFX and Music): the provider budget table and
+// the two new item functions (that statement also matches grantsIn0023).
+const grantsIn0024 = /provider_budgets|record_item_call_cost|record_item_asset/;
+const grants0024 = 2;
+const grantsAfter0022 = new RegExp(
+  grantsIn0023.source + "|" + grantsIn0024.source,
+);
 // Grants that arrived together with 0021 (commit f349196) in runtime-grants.sql.
 const grantsAfter0020 = new RegExp(
   /claim_dialogue_output|fail_dialogue_output|settle_dialogue_output|\(frames\)/
     .source +
     "|" +
-    grantsIn0023.source,
+    grantsAfter0022.source,
 );
 const grantsAfter0015 = new RegExp(
   /dialogue|tts_token_|\(estimated_cost_micro_usd\)/.source +
     "|" +
-    grantsIn0023.source,
+    grantsAfter0022.source,
 );
 // Functions added by 0023, and the four existing ones it gives a service guard.
 const added0023 = [
@@ -181,6 +190,22 @@ const guarded0023 = [
   "expire_mock_admission(uuid,uuid)",
   "lock_dialogue_job(uuid)",
   "lock_mock_execution_job(uuid)",
+];
+// Functions added and replaced by 0024.
+const added0024 = [
+  "credit_accounts_available_guard()",
+  "item_budget_is_provider(text)",
+  "job_attempt_budget_month_guard()",
+  "record_item_asset(uuid,uuid,uuid,integer,text,bigint,text,bigint,integer,integer)",
+  "record_item_call_cost(uuid,uuid,uuid,integer,text,text,bigint,jsonb,text)",
+];
+const replaced0024 = [
+  "begin_item_job(uuid,integer,bigint)",
+  "close_item_job(jobs,job_attempts,text)",
+  "lock_generation_provider(text)",
+  "lock_item_job(uuid)",
+  "pricing_rule_ledger_multiplier_guard()",
+  "release_item_call_hold(uuid,date,bigint,bigint)",
 ];
 const tables0023 = [
   "job_calls",
@@ -608,7 +633,7 @@ it("builds a 0020 database holding the scenario seed and v1 jobs in every state"
       )
     ).rows[0].fn,
   ).toBeNull();
-  await grantsAt(db, grantsAfter0020, 2 + grants0023);
+  await grantsAt(db, grantsAfter0020, 2 + grants0023 + grants0024);
 
   // The scenario seed: 7 orgs, legacy jobs in all states, two price versions.
   await timed("scenario seed", async () => {
@@ -863,7 +888,9 @@ it("applies 0021 and 0022 without changing any existing row, balance, rate snaps
   for (const key of replaced)
     expect(newBy.get(key)!.acl).toContain("film_runtime:EXECUTE");
 
-  await timed("runtime grants", () => grantsAt(db, grantsIn0023, grants0023));
+  await timed("runtime grants", () =>
+    grantsAt(db, grantsAfter0022, grants0023 + grants0024),
+  );
   catalogAt0022 = await catalog(db);
   const granted = bySignature(catalogAt0022.functions);
   for (const key of [...added, ...replaced]) {
@@ -1365,9 +1392,9 @@ it("upgrades the seeded 0022 database to 0023 without changing existing rows, ba
   expect(catalog0022).toEqual(catalogAt0022); // new jobs only, no schema change
   const before0023 = await snapshot(db);
 
-  // The production path: the stock migrator on the real folder applies only
-  // what is pending (0023), then scripts/runtime-grants.sql.
-  await timed("migrate 0023", () => migrate(drizzle(db), { migrationsFolder }));
+  // The migrator applies only what is pending (here up to 0023; 0024 has its
+  // own step below), then scripts/runtime-grants.sql of that time.
+  await timed("migrate 0023", () => migrateThrough(db, 23));
   expect(await appliedMigrations(db)).toEqual(await expectedMigrations(23));
   const after = await snapshot(db);
   const ledgerTable = "drizzle.__drizzle_migrations";
@@ -1467,7 +1494,9 @@ it("upgrades the seeded 0022 database to 0023 without changing existing rows, ba
     expect(newFns.get(key)!.acl, key).toContain("film_runtime:EXECUTE");
 
   // The full grants change only the ACLs of 0023 objects.
-  await timed("runtime grants 0023", () => grantLocalRuntime(db));
+  await timed("runtime grants 0023", () =>
+    grantsAt(db, grantsIn0024, grants0024),
+  );
   catalogUpgraded = await catalog(db);
   const grantedFns = rowDiff(upgraded.functions, catalogUpgraded.functions, fn);
   expect(grantedFns.added).toEqual([]);
@@ -1675,13 +1704,100 @@ it("finishes in-flight v1 and v2 jobs after 0023 under the service guards", asyn
   );
 }, 60_000);
 
-it("installs 0000-0023 and the runtime grants cleanly on an empty database", async () => {
+it("upgrades the 0023 database to 0024 without changing existing rows, balances or grants", async () => {
+  const db = ownerPool();
+  const before = await snapshot(db);
+  const catalog0023 = await catalog(db);
+  const invariants0023 = await checkWorkspaceInvariants(db);
+  // The production path: the stock migrator on the real folder applies only
+  // what is pending (0024), then scripts/runtime-grants.sql.
+  await timed("migrate 0024", () => migrate(drizzle(db), { migrationsFolder }));
+  expect(await appliedMigrations(db)).toEqual(await expectedMigrations(24));
+  await timed("runtime grants 0024", () => grantLocalRuntime(db));
+  const after = await snapshot(db);
+  const ledgerTable = "drizzle.__drizzle_migrations";
+  expect(after.rows[ledgerTable]).toHaveLength(
+    before.rows[ledgerTable]!.length + 1,
+  );
+  for (const table of Object.keys(before.rows))
+    if (table !== ledgerTable)
+      expect(after.rows[table], table).toEqual(before.rows[table]);
+  expect(Object.keys(after.rows).filter((t) => !(t in before.rows))).toEqual([
+    "public.provider_budgets",
+  ]);
+  expect(after.rows["public.provider_budgets"]).toEqual([]);
+  expect(after.money).toEqual(before.money);
+
+  const upgraded0024 = await catalog(db);
+  const fn = (row: Rows[number]) => row.signature as string;
+  const functions = rowDiff(catalog0023.functions, upgraded0024.functions, fn);
+  expect(functions.added).toEqual(added0024);
+  expect(functions.removed).toEqual([]);
+  expect(functions.changed).toEqual(replaced0024);
+  const relations = rowDiff(
+    catalog0023.relations,
+    upgraded0024.relations,
+    (r) => String(r.relname),
+  );
+  expect(relations.removed).toEqual([]);
+  expect(relations.changed).toEqual([]);
+  expect(relations.added).toContain("provider_budgets");
+  const indexes = rowDiff(catalog0023.indexes, upgraded0024.indexes, (r) =>
+    String(r.indexname),
+  );
+  expect(indexes.removed).toEqual([]);
+  expect(indexes.changed).toEqual([]);
+  expect(indexes.added).toEqual([
+    "credit_ledger_org_overage_idx",
+    "provider_budgets_provider_month_pk",
+  ]);
+  // job_attempts.budget_month: the foreign key to platform_budgets becomes a
+  // trigger that also accepts an OpenRouter job's provider_budgets month.
+  const constraints = rowDiff(
+    catalog0023.constraints,
+    upgraded0024.constraints,
+    (r) => `${r.relation}.${r.conname}`,
+  );
+  // Longer sfx and bgm clips: OVERAGE ledger entries, charges past the hold,
+  // and a balance below zero only through credit_accounts_available_guard.
+  expect(constraints.removed).toEqual([
+    "credit_accounts.credit_accounts_available_check",
+    "job_attempts.job_attempts_budget_month_fkey",
+  ]);
+  expect(constraints.changed).toEqual([
+    "credit_ledger.credit_ledger_kind_check",
+    "credit_ledger.credit_ledger_shape_ck",
+    "jobs.jobs_charge_within_reserved_ck",
+  ]);
+  // A constraint trigger is also a constraint (contype 't').
+  expect(
+    constraints.added.filter((c) => !c.startsWith("provider_budgets.")),
+  ).toEqual(["job_attempts.job_attempts_budget_month_guard"]);
+  const triggers = rowDiff(
+    catalog0023.triggers,
+    upgraded0024.triggers,
+    (r) => `${r.relation}.${r.tgname}`,
+  );
+  expect(triggers.removed).toEqual([]);
+  expect(triggers.changed).toEqual([]);
+  expect(triggers.added).toEqual([
+    "credit_accounts.credit_accounts_available_guard",
+    "job_attempts.job_attempts_budget_month_guard",
+    "provider_budgets.provider_budgets_set_updated_at",
+  ]);
+  for (const part of ["schema", "policies", "types", "defaultAcl"] as const)
+    expect(upgraded0024[part], part).toEqual(catalog0023[part]);
+  catalogUpgraded = upgraded0024;
+  expect(await checkWorkspaceInvariants(db)).toEqual(invariants0023);
+}, 60_000);
+
+it("installs 0000-0024 and the runtime grants cleanly on an empty database", async () => {
   const db = empty!;
-  await timed("migrate empty 0000-0023", () =>
+  await timed("migrate empty 0000-0024", () =>
     migrate(drizzle(db), { migrationsFolder }),
   );
   await timed("empty runtime grants", () => grantLocalRuntime(db));
-  expect(await appliedMigrations(db)).toEqual(await expectedMigrations(23));
+  expect(await appliedMigrations(db)).toEqual(await expectedMigrations(24));
   const fresh = await catalog(db);
   // A fresh install and the upgrade converge on the same schema and grants.
   expect(fresh).toEqual(catalogUpgraded);
@@ -1703,7 +1819,7 @@ it("installs 0000-0023 and the runtime grants cleanly on an empty database", asy
   });
 }, 60_000);
 
-it("upgrades a 0015 Sydney-shaped database with a held v1 job to 0023", async () => {
+it("upgrades a 0015 Sydney-shaped database with a held v1 job to 0024", async () => {
   const name = `rehearsal_${suffix}_sydney`;
   await marker!.query(`CREATE DATABASE "${name}" TEMPLATE template0`);
   created.push(name);
@@ -1712,7 +1828,7 @@ it("upgrades a 0015 Sydney-shaped database with a held v1 job to 0023", async ()
   try {
     await migrateThrough(db, 15);
     expect(await appliedMigrations(db)).toEqual(await expectedMigrations(15));
-    await grantsAt(db, grantsAfter0015, 10 + grants0023);
+    await grantsAt(db, grantsAfter0015, 10 + grants0023 + grants0024);
     const customer = appFor("sydney-v1-customer", login);
     const operator = appFor("sydney-v1-admin", login);
     const { org_id: org } = (await customer.get("/v1/me").expect(200)).body;
@@ -1758,7 +1874,7 @@ it("upgrades a 0015 Sydney-shaped database with a held v1 job to 0023", async ()
     const wallets = await money(db);
     await migrate(drizzle(db), { migrationsFolder });
     await grantLocalRuntime(db);
-    expect(await appliedMigrations(db)).toEqual(await expectedMigrations(23));
+    expect(await appliedMigrations(db)).toEqual(await expectedMigrations(24));
     expect((await snapshotJob()).rows).toEqual(original);
     expect(await money(db)).toEqual(wallets);
     expect((await submitted().expect(202)).body.job_id).toBe(job);
