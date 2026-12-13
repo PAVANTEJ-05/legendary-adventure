@@ -642,7 +642,22 @@ function deployedDialogue() {
             const cutoff = await dialogueSubmissionCutoff(pool, identity);
             if (!cutoff || Date.now() + geminiDialogueTimeoutMs >= cutoff)
               return undefined;
-            return geminiDialogueTts(key);
+            return geminiDialogueTts(
+              key,
+              undefined,
+              geminiDialogueTimeoutMs,
+              (diagnostic) => {
+                console.log(
+                  JSON.stringify({
+                    event: "tts_provider_http_error",
+                    job_id: id,
+                    attempt_id: identity[1],
+                    ordinal: identity[3],
+                    ...diagnostic,
+                  }),
+                );
+              },
+            );
           },
         },
         openStore: deployedOutputStore,

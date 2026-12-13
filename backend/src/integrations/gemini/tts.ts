@@ -22,6 +22,7 @@ import {
 } from "../../modules/pricing/estimate.js";
 import type { MockProvider } from "../../modules/jobs/mock-execution.js";
 import { ttsWavMimeType, voiceId } from "../../modules/jobs/contracts.js";
+import { ttsDiagnostic, type ReportTtsDiagnostic } from "./tts-diagnostics.js";
 
 const endpoint =
   "https://generativelanguage.googleapis.com/v1beta/interactions";
@@ -91,8 +92,27 @@ function postAudio(
   payload: Buffer,
   timeoutMs: number,
   responseLimit: number,
+  report?: ReportTtsDiagnostic,
 ) {
   return new Promise<unknown>((resolve, reject) => {
+    let failureStatus: number | undefined;
+    let reported = false;
+    const finishFailure = (status: number, body = "") => {
+      if (reported) return;
+      reported = true;
+      try {
+        report?.(ttsDiagnostic(status, body));
+      } catch {
+        // Observability must not change settlement or trigger a retry.
+      }
+      resolve(
+        status === 429
+          ? providerThrottled
+          : status === 401 || status === 403
+            ? authorizationRejected
+            : undefined,
+      );
+    };
     const req = send(
       endpoint,
       {
@@ -108,14 +128,24 @@ function postAudio(
       async (res) => {
         try {
           if (res.statusCode !== 200) {
+            const status = res.statusCode ?? 0;
+            failureStatus = status;
+            let body = "";
+            try {
+              const chunks: Buffer[] = [];
+              let length = 0;
+              for await (const chunk of res) {
+                length += chunk.length;
+                if (length > 65_536) break;
+                chunks.push(Buffer.from(chunk));
+              }
+              if (length <= 65_536)
+                body = Buffer.concat(chunks, length).toString("utf8");
+            } catch {
+              // Preserve the received status if reading its error body fails.
+            }
             res.destroy();
-            if (res.statusCode === 429) resolve(providerThrottled);
-            else
-              resolve(
-                res.statusCode === 401 || res.statusCode === 403
-                  ? authorizationRejected
-                  : undefined,
-              );
+            finishFailure(status, body);
             return;
           }
           const chunks: Buffer[] = [];
@@ -133,7 +163,10 @@ function postAudio(
         }
       },
     );
-    req.once("error", reject);
+    req.once("error", (error) => {
+      if (failureStatus !== undefined) finishFailure(failureStatus);
+      else reject(error);
+    });
     req.end(payload);
   });
 }
@@ -156,6 +189,7 @@ export function geminiTts(
   send = request,
   ceiling?: bigint,
   timeoutMs = 20_000,
+  report?: ReportTtsDiagnostic,
 ): MockProvider {
   return async (input) => {
     const validated = snapshot.safeParse(input);
@@ -218,6 +252,7 @@ export function geminiTts(
       payload,
       timeoutMs,
       maxResponseBytes,
+      report,
     );
     if (response === authorizationRejected) return { kind: "credential_error" };
     if (response === providerThrottled) return { kind: "throttled" };
@@ -272,6 +307,7 @@ export function geminiDialogueTts(
   apiKey: string,
   send = request,
   timeoutMs = geminiDialogueTimeoutMs,
+  report?: ReportTtsDiagnostic,
 ) {
   return async (
     planned: ReturnType<typeof geminiDialoguePayload>,
@@ -298,6 +334,7 @@ export function geminiDialogueTts(
       payload,
       timeoutMs,
       maxDialogueEncodedBytes + 65_536,
+      report,
     ).catch(() => undefined);
     if (response === authorizationRejected)
       return { kind: "credential_error" as const };
