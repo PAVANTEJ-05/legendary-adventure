@@ -153,11 +153,14 @@ export function itemJobPool(
         return [{ status: "recorded" }];
       }
       if (result === "succeeded") {
-        if (!ref || input === null || output === null)
+        const hasUsage = [input, output, thought].some(
+          (value) => value !== null,
+        );
+        if (!ref || (hasUsage && (input === null || output === null)))
           throw new Error("invalid item call outcome");
         row.state = "SUCCEEDED";
         row.ref = ref as string;
-        row.usage = [input, output, thought];
+        row.usage = hasUsage ? [input, output, thought] : null;
         return [{ status: "recorded" }];
       }
       row.state = "FAILED";

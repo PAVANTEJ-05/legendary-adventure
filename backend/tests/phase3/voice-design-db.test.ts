@@ -329,7 +329,8 @@ async function expectItemBudgetConsistent() {
     SELECT
       (SELECT count(*)::int FROM job_attempts a WHERE a.budget_month IS NOT NULL AND (
          a.exposure_micro_usd <> (SELECT coalesce(sum(hold_micro_usd),0) FROM job_calls c
-           WHERE c.attempt_id=a.id AND c.state IN ('PLANNED','SUBMITTED','UNKNOWN'))
+           WHERE c.attempt_id=a.id AND (c.state IN ('PLANNED','SUBMITTED','UNKNOWN')
+             OR (c.state='SUCCEEDED' AND c.actual_micro_usd IS NULL)))
          OR coalesce(a.actual_cost_micro_usd,0) <> (SELECT coalesce(sum(actual_micro_usd),0)
            FROM job_calls c WHERE c.attempt_id=a.id AND c.error_code IS DISTINCT FROM 'CALL_NOT_SUBMITTED')
       )) AS attempt_mismatches,
@@ -338,7 +339,10 @@ async function expectItemBudgetConsistent() {
          OR b.committed_micro_usd <> (SELECT coalesce(sum(actual_cost_micro_usd),0) FROM job_attempts WHERE budget_month=b.month)
       ) AS budget_mismatches`);
   expect(rows[0]).toEqual({ attempt_mismatches: 0, budget_mismatches: 0 });
-  expect((await checkWorkspaceInvariants(owner)).wallet_mismatches).toBe(0);
+  expect(await checkWorkspaceInvariants(runtime)).toMatchObject({
+    wallet_mismatches: 0,
+    budget_mismatches: 0,
+  });
 }
 
 async function expireLease(job: string) {
@@ -846,6 +850,12 @@ it("refuses invalid call outcomes and stale tokens", async () => {
     /invalid item call outcome/,
   );
   await expect(
+    recordCall(job, b, 0, "succeeded", {
+      ref: "voice_incomplete_usage",
+      tokens: [usage.input, null, usage.thought],
+    }),
+  ).rejects.toThrow(/invalid item call outcome/);
+  await expect(
     recordCall(job, b, 0, "failed", { error: "lower_case" }),
   ).rejects.toThrow(/invalid item call outcome/);
   expect(
@@ -943,6 +953,7 @@ it("closes a reconciliation past its deadline with what was recorded", async () 
   await create(a, job, b, 0);
   expect(await beginCall(job, b, 1)).toBe("submit");
   expect(await recordCall(job, b, 1, "unknown")).toBe("recorded");
+  await expectItemBudgetConsistent();
   await expireLease(job);
   expect(await one("SELECT recover_item_job($1,15) AS r", [job])).toBe(
     "reconciling",

@@ -9,11 +9,69 @@ import {
 } from "../../src/integrations/gemini/tts.js";
 import { geminiDialoguePayload } from "../../src/modules/jobs/dialogue.js";
 import { dialogueWavHeader } from "../../src/modules/audio/native-wav.js";
+import { ttsDiagnostic } from "../../src/integrations/gemini/tts-diagnostics.js";
 
 const native = Buffer.from(
   "524946463200000057415645666d74201000000001000100c05d000080bb0000020010006461746102000000ff00433250410300000001020300",
   "hex",
 );
+
+test("reads the documented Interactions error code without retaining the message", () => {
+  expect(
+    ttsDiagnostic(
+      403,
+      JSON.stringify({
+        error: {
+          code: "permission_denied",
+          message: "secret-key and private-script",
+        },
+      }),
+    ),
+  ).toEqual({ status: 403, code: "permission_denied" });
+  for (const body of [
+    "not JSON secret-key",
+    "null",
+    JSON.stringify({
+      error: {
+        code: "secret-key",
+        status: "private-script",
+        details: [
+          {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            reason: "secret-key",
+          },
+        ],
+      },
+    }),
+  ])
+    expect(ttsDiagnostic(403, body)).toEqual({ status: 403 });
+});
+
+test("identifies the production billing rejection without emitting provider text", async () => {
+  const { send, posted } = fixture(
+    {
+      error: {
+        code: "permission_denied",
+        message:
+          "Your billing account has a payment or verification issue. Check secret-key private-script https://billing.example/private",
+      },
+    },
+    403,
+  );
+  const report = vi.fn();
+  await expect(
+    geminiDialogueTts("secret-key", send, 2000, report)(dialoguePayload(), 1),
+  ).resolves.toEqual({ kind: "credential_error" });
+  expect(report).toHaveBeenCalledExactlyOnceWith({
+    status: 403,
+    code: "permission_denied",
+    reason: "BILLING_ACCOUNT_ISSUE",
+  });
+  expect(JSON.stringify(report.mock.calls)).not.toMatch(
+    /secret-key|private-script|billing.example/,
+  );
+  expect(posted).toHaveBeenCalledTimes(1);
+});
 const selection = {
   provider: "gemini",
   model: "gemini-3.8-flash-tts",
@@ -86,6 +144,78 @@ function dialoguePayload(cap = 63) {
     cap,
   );
 }
+
+test.each([401, 403, 429, 500, 503])(
+  "reports sanitized HTTP %s evidence once without changing outcomes or retrying",
+  async (status) => {
+    const body = {
+      error: {
+        status: "PERMISSION_DENIED",
+        message: "secret-key private-script https://signed.example/audio",
+        details: [
+          {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            reason: "API_KEY_SERVICE_BLOCKED",
+            metadata: { api_key: "secret-key", script: "private-script" },
+          },
+        ],
+      },
+    };
+    for (const dialogue of [false, true]) {
+      const { send, posted } = fixture(body, status);
+      const report = vi.fn();
+      const outcome = dialogue
+        ? await geminiDialogueTts(
+            "secret-key",
+            send,
+            2000,
+            report,
+          )(dialoguePayload(), 1)
+        : await geminiTts(
+            "secret-key",
+            send,
+            undefined,
+            2000,
+            report,
+          )(selection);
+      expect(outcome).toEqual({
+        kind:
+          status === 401 || status === 403
+            ? "credential_error"
+            : !dialogue && status === 429
+              ? "throttled"
+              : "unknown",
+      });
+      expect(report).toHaveBeenCalledExactlyOnceWith({
+        status,
+        code: "PERMISSION_DENIED",
+        reason: "API_KEY_SERVICE_BLOCKED",
+      });
+      expect(JSON.stringify(report.mock.calls)).not.toMatch(
+        /secret-key|private-script|signed.example/,
+      );
+      expect(posted).toHaveBeenCalledTimes(1);
+    }
+  },
+);
+
+test("bounds error diagnostics and ignores untrusted codes, reasons and observer failures", async () => {
+  for (const body of [
+    { error: { status: "SECRET", details: [{ reason: "PRIVATE_SCRIPT" }] } },
+    { padding: "x".repeat(70_000), error: { status: "PERMISSION_DENIED" } },
+    "invalid JSON envelope",
+  ]) {
+    const { send, posted } = fixture(body, 403);
+    const report = vi.fn(() => {
+      throw new Error("observer failed");
+    });
+    await expect(
+      geminiDialogueTts("fixture", send, 2000, report)(dialoguePayload(), 1),
+    ).resolves.toEqual({ kind: "credential_error" });
+    expect(report).toHaveBeenCalledExactlyOnceWith({ status: 403 });
+    expect(posted).toHaveBeenCalledTimes(1);
+  }
+});
 
 test("submits one planned dialogue call in turn order and reports measured frames and usage", async () => {
   const { send, posted } = fixture(response(native.toString("base64")));
@@ -256,14 +386,14 @@ test("does not submit over the approved exposure or after a rate card expires", 
   expect(posted).not.toHaveBeenCalled();
 });
 
-test.each(["timeout", "oversize"] as const)(
+test.each(["timeout", "oversize", "error_timeout"] as const)(
   "production transport stops after one %s response",
   async (mode) => {
     let calls = 0;
     const server = createServer((_request, res) => {
       calls++;
-      res.writeHead(200);
-      if (mode === "timeout") res.write("{");
+      res.writeHead(mode === "error_timeout" ? 403 : 200);
+      if (mode !== "oversize") res.write("{");
       else res.end(Buffer.alloc(9 * 1024 * 1024));
     });
     await new Promise<void>((resolve, reject) => {
@@ -280,16 +410,21 @@ test.each(["timeout", "oversize"] as const)(
         onResponse,
       )) as typeof request;
     try {
-      await expect(
-        geminiTts(
-          "fixture",
-          send,
-          undefined,
-          mode === "timeout" ? 150 : 2_000,
-        )(selection),
-      ).rejects.toThrow(
-        mode === "timeout" ? /abort/i : "Gemini response exceeded bound",
-      );
+      const report = vi.fn();
+      const result = geminiTts(
+        "fixture",
+        send,
+        undefined,
+        mode !== "oversize" ? 150 : 2_000,
+        report,
+      )(selection);
+      if (mode === "error_timeout") {
+        await expect(result).resolves.toEqual({ kind: "credential_error" });
+        expect(report).toHaveBeenCalledExactlyOnceWith({ status: 403 });
+      } else
+        await expect(result).rejects.toThrow(
+          mode === "timeout" ? /abort/i : "Gemini response exceeded bound",
+        );
       expect(calls).toBe(1);
     } finally {
       server.closeAllConnections();

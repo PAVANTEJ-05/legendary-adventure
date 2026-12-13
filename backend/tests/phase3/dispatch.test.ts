@@ -1121,6 +1121,43 @@ test("publishes one verified original WAV after SQS and settles the same hold on
       details: { duration_ms: 320, sample_rate_hz: 8000 },
     });
     expect(await outputStore.read(asset.s3_key, 6_000)).toEqual(mockWav(320));
+    // The library names the speech clip's voice from its job's input.
+    const listed = await account.app
+      .get("/v1/orgs/" + account.org + "/assets")
+      .expect(200);
+    expect(
+      listed.body.items.find((item: { id: string }) => item.id === asset.id),
+    ).toMatchObject({
+      service: "tts",
+      voices: [{ speaker: null, voice_id: "mock-narrator" }],
+    });
+    // A dialogue clip names one voice per speaker, in speaker order. Stored
+    // input is immutable; skip its trigger to give this job a dialogue input.
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query("UPDATE jobs SET normalized_input=$2 WHERE id=$1", [
+        id,
+        {
+          turns: [{ text: "Hi", speaker: "host" }],
+          speakers: [
+            { id: "host", voice_id: "Kore" },
+            { id: "guest", voice_id: "voice_abc123" },
+          ],
+        },
+      ]);
+      await client.query("COMMIT");
+    } finally {
+      client.release();
+    }
+    const dialogue = await account.app
+      .get("/v1/orgs/" + account.org + "/assets/" + asset.id)
+      .expect(200);
+    expect(dialogue.body.voices).toEqual([
+      { speaker: "host", voice_id: "Kore" },
+      { speaker: "guest", voice_id: "voice_abc123" },
+    ]);
     const signed = await account.app
       .get("/v1/orgs/" + account.org + "/assets/" + asset.id + "/url")
       .expect(200);

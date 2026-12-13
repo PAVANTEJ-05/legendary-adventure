@@ -420,7 +420,8 @@ BEGIN
     INTO in_doubt;
   UPDATE public.job_attempts SET
     phase = CASE WHEN created > 0 THEN 'SUCCEEDED' WHEN in_doubt THEN 'UNKNOWN' ELSE 'REJECTED' END,
-    cost_status = CASE WHEN in_doubt THEN 'UNKNOWN'
+    -- From 0024: money still held means the provider cost is not known yet.
+    cost_status = CASE WHEN exposure_micro_usd > 0 THEN 'UNKNOWN'
       WHEN actual_cost_micro_usd IS NOT NULL THEN 'CONFIRMED' ELSE 'NOT_BILLABLE' END,
     failure_code = CASE WHEN created = 0 THEN coalesce(p_reason, 'PROVIDER_REJECTED') ELSE p_reason END,
     finished_at = clock_timestamp()

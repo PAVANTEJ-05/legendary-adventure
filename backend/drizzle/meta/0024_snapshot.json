@@ -1,5 +1,5 @@
 {
-  "id": "0aeb4da4-fb79-413a-8b3c-1ac6356a3448",
+  "id": "59a8edab-83cb-4c0a-bbf5-2f4ccc384281",
   "prevId": "8fadfb4a-4825-4ffe-b90f-2ed0b858cb46",
   "version": "7",
   "dialect": "postgresql",
@@ -595,6 +595,10 @@
         "credit_accounts_reserved_check": {
           "name": "credit_accounts_reserved_check",
           "value": "reserved >= 0"
+        },
+        "credit_accounts_available_check": {
+          "name": "credit_accounts_available_check",
+          "value": "available >= 0"
         }
       },
       "isRLSEnabled": false
@@ -735,28 +739,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "credit_ledger_org_overage_idx": {
-          "name": "credit_ledger_org_overage_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "id",
-              "isExpression": false,
-              "asc": false,
-              "nulls": "first"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {},
-          "where": "(kind = 'OVERAGE'::text)"
         }
       },
       "foreignKeys": {
@@ -816,7 +798,7 @@
       "checkConstraints": {
         "credit_ledger_kind_check": {
           "name": "credit_ledger_kind_check",
-          "value": "kind = ANY (ARRAY['GRANT'::text, 'RESERVE'::text, 'SETTLE'::text, 'RELEASE'::text, 'ADJUST'::text, 'OVERAGE'::text])"
+          "value": "kind = ANY (ARRAY['GRANT'::text, 'RESERVE'::text, 'SETTLE'::text, 'RELEASE'::text, 'ADJUST'::text])"
         },
         "credit_ledger_actor_type_check": {
           "name": "credit_ledger_actor_type_check",
@@ -832,7 +814,7 @@
         },
         "credit_ledger_shape_ck": {
           "name": "credit_ledger_shape_ck",
-          "value": "((kind = 'GRANT'::text) AND (available_delta > 0) AND (reserved_delta = 0) AND (job_id IS NULL)) OR ((kind = 'RESERVE'::text) AND (available_delta < 0) AND (reserved_delta = (- available_delta)) AND (job_id IS NOT NULL)) OR ((kind = 'SETTLE'::text) AND (reserved_delta < 0) AND (available_delta >= 0) AND (available_delta <= (- reserved_delta)) AND (job_id IS NOT NULL)) OR ((kind = 'RELEASE'::text) AND (reserved_delta < 0) AND (available_delta = (- reserved_delta)) AND (job_id IS NOT NULL)) OR ((kind = 'ADJUST'::text) AND (reserved_delta = 0) AND (job_id IS NULL)) OR ((kind = 'OVERAGE'::text) AND (available_delta < 0) AND (reserved_delta = 0) AND (job_id IS NOT NULL))"
+          "value": "((kind = 'GRANT'::text) AND (available_delta > 0) AND (reserved_delta = 0) AND (job_id IS NULL)) OR ((kind = 'RESERVE'::text) AND (available_delta < 0) AND (reserved_delta = (- available_delta)) AND (job_id IS NOT NULL)) OR ((kind = 'SETTLE'::text) AND (reserved_delta < 0) AND (available_delta >= 0) AND (available_delta <= (- reserved_delta)) AND (job_id IS NOT NULL)) OR ((kind = 'RELEASE'::text) AND (reserved_delta < 0) AND (available_delta = (- reserved_delta)) AND (job_id IS NOT NULL)) OR ((kind = 'ADJUST'::text) AND (reserved_delta = 0) AND (job_id IS NULL))"
         },
         "credit_ledger_admin_actions_ck": {
           "name": "credit_ledger_admin_actions_ck",
@@ -1188,6 +1170,19 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
+        },
+        "job_attempts_budget_month_fkey": {
+          "name": "job_attempts_budget_month_fkey",
+          "tableFrom": "job_attempts",
+          "tableTo": "platform_budgets",
+          "columnsFrom": [
+            "budget_month"
+          ],
+          "columnsTo": [
+            "month"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1412,7 +1407,7 @@
         },
         "job_calls_lifecycle_ck": {
           "name": "job_calls_lifecycle_ck",
-          "value": "\n      ((state = 'PLANNED') <= (submitted_at IS NULL))\n      AND ((state IN ('SUBMITTED','SUCCEEDED','UNKNOWN')) <= (submitted_at IS NOT NULL))\n      AND ((state IN ('SUCCEEDED','FAILED')) = (finished_at IS NOT NULL))\n      AND ((state IN ('SUCCEEDED','FAILED')) = (actual_micro_usd IS NOT NULL))\n      AND ((state = 'SUCCEEDED') = (provider_ref IS NOT NULL))\n      AND ((state = 'FAILED') = (error_code IS NOT NULL))"
+          "value": "\n      ((state = 'PLANNED') <= (submitted_at IS NULL))\n      AND ((state IN ('SUBMITTED','SUCCEEDED','UNKNOWN')) <= (submitted_at IS NOT NULL))\n      AND ((state IN ('SUCCEEDED','FAILED')) = (finished_at IS NOT NULL))\n      AND ((actual_micro_usd IS NOT NULL) <= (state IN ('SUCCEEDED','FAILED')))\n      AND ((state = 'FAILED') <= (actual_micro_usd IS NOT NULL))\n      AND ((state = 'SUCCEEDED' AND usage IS NOT NULL) <= (actual_micro_usd IS NOT NULL))\n      AND ((state = 'SUCCEEDED') = (provider_ref IS NOT NULL))\n      AND ((state = 'FAILED') = (error_code IS NOT NULL))"
         }
       },
       "isRLSEnabled": false
@@ -2017,7 +2012,7 @@
         },
         "jobs_charge_within_reserved_ck": {
           "name": "jobs_charge_within_reserved_ck",
-          "value": "(charged_credits IS NULL) OR (charged_credits <= reserved_credits) OR ((service = ANY (ARRAY['sfx'::text, 'bgm'::text])) AND (charged_credits <= max_authorized_credits))"
+          "value": "(charged_credits IS NULL) OR (charged_credits <= reserved_credits)"
         },
         "jobs_charged_iff_completed_ck": {
           "name": "jobs_charged_iff_completed_ck",
@@ -2819,94 +2814,6 @@
         "projects_description_check": {
           "name": "projects_description_check",
           "value": "(description IS NULL) OR (length(description) <= 2000)"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.provider_budgets": {
-      "name": "provider_budgets",
-      "schema": "",
-      "columns": {
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "month": {
-          "name": "month",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "limit_micro_usd": {
-          "name": "limit_micro_usd",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "committed_micro_usd": {
-          "name": "committed_micro_usd",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "reserved_micro_usd": {
-          "name": "reserved_micro_usd",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "0"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "provider_budgets_provider_month_pk": {
-          "name": "provider_budgets_provider_month_pk",
-          "columns": [
-            "provider",
-            "month"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "provider_budgets_provider_check": {
-          "name": "provider_budgets_provider_check",
-          "value": "provider IN ('openrouter')"
-        },
-        "provider_budgets_month_check": {
-          "name": "provider_budgets_month_check",
-          "value": "EXTRACT(day FROM month) = 1"
-        },
-        "provider_budgets_limit_check": {
-          "name": "provider_budgets_limit_check",
-          "value": "limit_micro_usd >= 0"
-        },
-        "provider_budgets_committed_check": {
-          "name": "provider_budgets_committed_check",
-          "value": "committed_micro_usd >= 0"
-        },
-        "provider_budgets_reserved_check": {
-          "name": "provider_budgets_reserved_check",
-          "value": "reserved_micro_usd >= 0"
         }
       },
       "isRLSEnabled": false

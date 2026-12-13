@@ -167,7 +167,7 @@ export async function checkWorkspaceInvariants(pool: Pool) {
   try {
     return await workspaceInvariants(pool, true);
   } catch (error) {
-    // provider_budgets arrived with migration 0024; older databases have none.
+    // provider_budgets arrived with migration 0025; older databases have none.
     if ((error as { code?: unknown })?.code !== "42P01") throw error;
     return workspaceInvariants(pool, false);
   }
@@ -180,6 +180,7 @@ async function workspaceInvariants(pool: Pool, providerBudgets: boolean) {
         WHERE b.committed_micro_usd<>coalesce(e.committed,0)
           OR b.reserved_micro_usd<>coalesce(e.reserved,0)) +`
     : "";
+  // Dialogue and per-item calls commit cost before their attempt is complete.
   const { rows } = await pool.query(`
     WITH ledger AS (
       SELECT org_id, sum(available_delta) AS available, sum(reserved_delta) AS reserved
@@ -189,11 +190,11 @@ async function workspaceInvariants(pool: Pool, providerBudgets: boolean) {
       WHERE status='RESERVED' GROUP BY org_id
     ), expenses AS (
       -- budget_provider: the provider_budgets row the attempt is held in
-      -- (migration 0024, item_budget_is_provider), or NULL for platform_budgets.
+      -- (migration 0025, item_budget_is_provider), or NULL for platform_budgets.
       SELECT a.budget_month,
         CASE WHEN j.billing_details->>'provider'='openrouter' THEN 'openrouter' END AS budget_provider,
         sum(a.actual_cost_micro_usd) FILTER (WHERE a.cost_status='CONFIRMED'
-          OR j.billing_details->>'schema_version'='2') AS committed,
+          OR j.billing_details->>'schema_version' IN ('2','3')) AS committed,
         sum(a.exposure_micro_usd) FILTER (WHERE a.cost_status IN ('EXPOSED','UNKNOWN')) AS reserved
       FROM job_attempts a JOIN jobs j ON j.id=a.job_id
       WHERE a.budget_month IS NOT NULL GROUP BY 1, 2

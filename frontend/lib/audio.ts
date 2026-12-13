@@ -38,7 +38,7 @@ export const AUDIO_PAGES: Record<AudioKind, AudioPage> = {
     title: "Music",
     clip: "Music",
     seconds: 45,
-    duration: { min: 20, max: 360 },
+    duration: { min: 20, max: 180 },
     plural: false,
   },
 };

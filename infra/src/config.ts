@@ -24,6 +24,14 @@ const configSchema = z
     frontendOrigin: exactUrl
       .refine((value) => URL.parse(value)?.origin === value)
       .optional(),
+    previousFrontendOrigin: exactUrl
+      .refine(
+        (value) =>
+          value.startsWith("https://") &&
+          !value.includes("*") &&
+          URL.parse(value)?.origin === value,
+      )
+      .optional(),
     callbackUrl: exactUrl.optional(),
     logoutUrl: exactUrl.optional(),
     domainPrefix: z
@@ -67,14 +75,22 @@ const configSchema = z
       .enum(["true", "false"])
       .default("false")
       .transform((value) => value === "true"),
-    // Kept more than 20 s under the 150 s Worker timeout so the Worker can
-    // record the outcome before Lambda stops it.
+    // One Sound effects call. Sound effects finish in seconds.
     openRouterAudioTimeoutMs: z.coerce
       .number()
       .int()
       .min(1000)
       .lt(130000)
       .default(110000),
+    // One Music call. With the 15 s kept after it (cost lookup, upload), the
+    // 10 s run margin and 15 s for the run to start, it must fit the 240 s
+    // Worker: at most 200 s. Longer, and every Music job would be deferred.
+    openRouterMusicTimeoutMs: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .max(200000)
+      .default(180000),
     productionAudio: z
       .enum(["true", "false"])
       .default("false")
@@ -170,6 +186,7 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     stage: env.FILM_ASSETS_STAGE,
     account: env.FILM_ASSETS_ACCOUNT,
     frontendOrigin: env.FILM_ASSETS_FRONTEND_ORIGIN,
+    previousFrontendOrigin: env.FILM_ASSETS_PREVIOUS_FRONTEND_ORIGIN,
     callbackUrl: env.FILM_ASSETS_CALLBACK_URL,
     logoutUrl: env.FILM_ASSETS_LOGOUT_URL,
     domainPrefix: env.FILM_ASSETS_COGNITO_PREFIX,
@@ -183,16 +200,28 @@ export function readConfig(env: NodeJS.ProcessEnv) {
     sfxWorker: env.FILM_ASSETS_SFX_WORKER_ENABLED,
     bgmWorker: env.FILM_ASSETS_BGM_WORKER_ENABLED,
     openRouterAudioTimeoutMs: env.FILM_ASSETS_OPENROUTER_AUDIO_TIMEOUT_MS,
+    openRouterMusicTimeoutMs: env.FILM_ASSETS_OPENROUTER_MUSIC_TIMEOUT_MS,
     productionAudio: env.FILM_ASSETS_PRODUCTION_AUDIO,
     workerMemoryMb: env.FILM_ASSETS_WORKER_MEMORY_MB,
     workerReservedConcurrency: env.FILM_ASSETS_WORKER_RESERVED_CONCURRENCY,
   });
   const frontendOrigin = config.frontendOrigin ?? "http://localhost:3000";
+  const callbackUrl = config.callbackUrl ?? `${frontendOrigin}/auth/callback`;
+  const logoutUrl = config.logoutUrl ?? frontendOrigin;
+  const previous =
+    config.previousFrontendOrigin !== frontendOrigin
+      ? config.previousFrontendOrigin
+      : undefined;
   return {
     ...config,
     frontendOrigin,
-    callbackUrl: config.callbackUrl ?? `${frontendOrigin}/auth/callback`,
-    logoutUrl: config.logoutUrl ?? frontendOrigin,
+    callbackUrl,
+    logoutUrl,
+    frontendOrigins: previous ? [frontendOrigin, previous] : [frontendOrigin],
+    callbackUrls: previous
+      ? [callbackUrl, `${previous}/auth/callback`]
+      : [callbackUrl],
+    logoutUrls: previous ? [logoutUrl, previous] : [logoutUrl],
   };
 }
 

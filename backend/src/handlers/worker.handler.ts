@@ -67,6 +67,7 @@ import {
 import { mockAudioProvider } from "../integrations/openrouter/audio-mock.js";
 import {
   audioGenerationWorker,
+  audioTiming,
   audioWorkerSettings,
   enabledAudioServices,
   type OpenAudioProvider,
@@ -114,8 +115,13 @@ function jobId(body: unknown) {
 
 /** Headroom kept below the Lambda's remaining time for the last database writes. */
 const voiceRunMarginMs = 10_000;
-/** Without a Lambda context (local), the Worker's 150 s timeout. */
-const workerTimeoutMs = 150_000;
+/** Without a Lambda context (local), the Worker's 240 s timeout (infra platform-stack). */
+const workerTimeoutMs = 240_000;
+/**
+ * Voice design's run window, as when the Worker timeout was 150 s: its calls
+ * must end inside its 180 s job lease. Only audio uses the longer Worker run.
+ */
+export const voiceDesignRunMs = 150_000 - voiceRunMarginMs;
 
 /** The epoch ms by which a voice design run must return. */
 function runDeadline(context: unknown) {
@@ -306,7 +312,10 @@ export function createWorkerHandler(
             voiceDesign && Date.now() < deadline
               ? await voiceDesign
                   .maintain(pool, {
-                    send: repairSend,
+                    send: deployed ? sendDeployedGeneration : repairSend,
+                    recoveryOnly:
+                      deployed &&
+                      !(await deployedVoiceDesignEnabled().catch(() => false)),
                     deadline: Math.min(deadline, Date.now() + 60_000),
                   })
                   .catch(() => ({ error: true }))
@@ -654,7 +663,22 @@ function deployedDialogue() {
             const cutoff = await dialogueSubmissionCutoff(pool, identity);
             if (!cutoff || Date.now() + geminiDialogueTimeoutMs >= cutoff)
               return undefined;
-            return geminiDialogueTts(key);
+            return geminiDialogueTts(
+              key,
+              undefined,
+              geminiDialogueTimeoutMs,
+              (diagnostic) => {
+                console.log(
+                  JSON.stringify({
+                    event: "tts_provider_http_error",
+                    job_id: id,
+                    attempt_id: identity[1],
+                    ordinal: identity[3],
+                    ...diagnostic,
+                  }),
+                );
+              },
+            );
           },
         },
         openStore: deployedOutputStore,
@@ -684,7 +708,13 @@ function deployedDialogue() {
 export function voiceDesignItems(
   worker: VoiceDesignWorker | undefined,
 ): ItemWorker | undefined {
-  return worker && { services: ["voice_design"], ...worker };
+  return (
+    worker && {
+      services: ["voice_design"],
+      maxRunMs: voiceDesignRunMs,
+      ...worker,
+    }
+  );
 }
 
 /**
@@ -707,7 +737,7 @@ export function localAudioProvider(
   return async (_service, settings) => {
     const key = env.OPENROUTER_API_KEY?.trim();
     if (env.LOCAL_AUDIO_PROVIDER === "openrouter" && key)
-      return openRouter(key, settings.timeoutMs);
+      return openRouter(key, audioTiming(settings, _service).timeoutMs);
     return (mock ??= mockAudioProvider({
       format: { sampleRate: settings.sampleRate, channels: settings.channels },
     }));
@@ -762,7 +792,7 @@ export function deployedAudioProvider(
     if (!(await enabled(service).catch(() => false))) return undefined;
     const key = await read("secrets/openrouter-api-key").catch(() => undefined);
     return key?.trim()
-      ? openRouter(key.trim(), settings.timeoutMs, {
+      ? openRouter(key.trim(), audioTiming(settings, service).timeoutMs, {
           sampleRate: settings.sampleRate,
           channels: settings.channels,
         })

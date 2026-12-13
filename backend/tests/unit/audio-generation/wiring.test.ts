@@ -10,7 +10,10 @@ import {
   voiceDesignItems,
 } from "../../../src/handlers/worker.handler.js";
 import { deployedAudioServiceEnabled } from "../../../src/integrations/aws/runtime-settings.js";
-import { audioWorkerSettings } from "../../../src/services/audio-generation/worker.js";
+import {
+  audioTiming,
+  audioWorkerSettings,
+} from "../../../src/services/audio-generation/worker.js";
 import {
   itemWorkers,
   type ItemWorker,
@@ -94,6 +97,9 @@ describe("audioWorkerSettings", () => {
     expect(audioWorkerSettings({})).toMatchObject({
       timeoutMs: 110_000,
       callReserveMs: 125_000,
+      musicTimeoutMs: 180_000,
+      musicCallReserveMs: 195_000,
+      leaseSeconds: 300,
       sampleRate: 24_000,
       channels: 1,
       ceilingMicroUsd: 1_000_000n,
@@ -115,8 +121,86 @@ describe("audioWorkerSettings", () => {
       { OPENROUTER_PCM_CHANNELS: "3" },
       { OPENROUTER_PCM_SAMPLE_RATE: "4000" },
       { AUDIO_GENERATION_MAX_MICRO_USD: "0" },
+      { OPENROUTER_MUSIC_TIMEOUT_MS: "4999" },
+      // Longer, and no run of the 240 s Worker could start a Music call.
+      { OPENROUTER_MUSIC_TIMEOUT_MS: "200001" },
+      // Shorter than the 240 s Worker run: recovery could take a running job.
+      { AUDIO_LEASE_SECONDS: "240" },
     ])
       expect(() => audioWorkerSettings(env), JSON.stringify(env)).toThrow();
+  });
+
+  it("takes the longest Music call and the shortest lease that still fit the 240 s Worker", () => {
+    const edge = audioWorkerSettings({
+      AUDIO_LEASE_SECONDS: "241",
+      OPENROUTER_MUSIC_TIMEOUT_MS: "200000",
+    });
+    expect(edge.leaseSeconds).toBe(241);
+    expect(edge.musicTimeoutMs).toBe(200_000);
+    // The lease must also end inside the reconciliation window.
+    expect(() =>
+      audioWorkerSettings({ TTS_RECONCILIATION_MINUTES: "4" }),
+    ).toThrow("The audio lease must end within the reconciliation window");
+  });
+
+  it("gives Music its own call timeout and run reserve; Sound effects keep 110 s", () => {
+    const settings = audioWorkerSettings({
+      OPENROUTER_MUSIC_TIMEOUT_MS: "200000",
+    });
+    expect(audioTiming(settings, "bgm")).toEqual({
+      timeoutMs: 200_000,
+      callReserveMs: 215_000,
+    });
+    expect(audioTiming(settings, "sfx")).toEqual({
+      timeoutMs: 110_000,
+      callReserveMs: 125_000,
+    });
+  });
+});
+
+describe("item worker run windows", () => {
+  it("caps voice design's run at its old 140 s window; audio runs to the Worker's deadline", async () => {
+    vi.useFakeTimers({ now: 1_000_000 });
+    try {
+      const voice = { ...worker(["voice_design"], "voice"), maxRunMs: 140_000 };
+      const audio = worker(["sfx", "bgm"], "audio");
+      const both = itemWorkers(voice, audio)!;
+      const workerDeadline = 1_000_000 + 230_000;
+      await both.run(pool("voice_design"), JOB, workerDeadline);
+      expect(voice.run).toHaveBeenCalledWith(
+        expect.anything(),
+        JOB,
+        1_000_000 + 140_000,
+      );
+      await both.run(pool("bgm"), JOB, workerDeadline);
+      expect(audio.run).toHaveBeenCalledWith(
+        expect.anything(),
+        JOB,
+        workerDeadline,
+      );
+      // A sooner Worker deadline still wins over the cap.
+      await both.run(pool("voice_design"), JOB, 1_000_000 + 60_000);
+      expect(voice.run).toHaveBeenLastCalledWith(
+        expect.anything(),
+        JOB,
+        1_000_000 + 60_000,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("voice design's item worker carries the 140 s cap", async () => {
+    const { voiceDesignRunMs } = await import(
+      "../../../src/handlers/worker.handler.js"
+    );
+    expect(voiceDesignRunMs).toBe(140_000);
+    const wrapped = voiceDesignItems({
+      run: vi.fn(),
+      deadLetter: vi.fn(),
+      maintain: vi.fn(),
+    } as any)!;
+    expect(wrapped.maxRunMs).toBe(140_000);
   });
 });
 
@@ -166,7 +250,13 @@ describe("local audio generation", () => {
       { LOCAL_AUDIO_PROVIDER: "openrouter", OPENROUTER_API_KEY: " k " },
       real,
     )("bgm", settings);
-    expect(real).toHaveBeenCalledWith("k", 110_000);
+    // Music gets its own, longer call timeout; Sound effects keep 110 s.
+    expect(real).toHaveBeenCalledWith("k", 180_000);
+    await localAudioProvider(
+      { LOCAL_AUDIO_PROVIDER: "openrouter", OPENROUTER_API_KEY: " k " },
+      real,
+    )("sfx", settings);
+    expect(real).toHaveBeenLastCalledWith("k", 110_000);
   });
 });
 
@@ -197,7 +287,12 @@ describe("deployed audio generation", () => {
     await expect(broken("sfx", settings)).resolves.toBeUndefined();
     const on = deployedAudioProvider(read as any, async () => true, open);
     await expect(on("bgm", settings)).resolves.toBeDefined();
-    expect(open).toHaveBeenCalledWith("key-1", 110_000, {
+    expect(open).toHaveBeenCalledWith("key-1", 180_000, {
+      sampleRate: 24_000,
+      channels: 1,
+    });
+    await expect(on("sfx", settings)).resolves.toBeDefined();
+    expect(open).toHaveBeenLastCalledWith("key-1", 110_000, {
       sampleRate: 24_000,
       channels: 1,
     });

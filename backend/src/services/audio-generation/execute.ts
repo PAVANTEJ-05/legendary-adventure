@@ -194,6 +194,29 @@ function failed(
  * that would leave too little of the run for one lookup and the recording is
  * skipped, and the estimate is used.
  */
+/**
+ * OpenRouter's cost of a generation, asked after each delay while the run has
+ * time for the lookup and recording the call; null when none was found.
+ */
+async function openRouterCost(
+  ctx: Context,
+  provider: AudioProvider,
+  generationId: string,
+  delays: readonly number[],
+) {
+  for (const delay of delays) {
+    if (
+      ctx.deadline !== undefined &&
+      ctx.now() + delay + costLookupReserveMs > ctx.deadline
+    )
+      break;
+    if (delay > 0) await ctx.sleep(delay);
+    const cost = await provider.lookupCost(generationId).catch(() => null);
+    if (cost) return cost;
+  }
+  return null;
+}
+
 async function generationCost(
   ctx: Context,
   provider: AudioProvider,
@@ -201,23 +224,17 @@ async function generationCost(
   sentMs: number,
   delays: readonly number[],
 ) {
-  for (const delay of generationId ? delays : []) {
-    if (
-      ctx.deadline !== undefined &&
-      ctx.now() + delay + costLookupReserveMs > ctx.deadline
-    )
-      break;
-    if (delay > 0) await ctx.sleep(delay);
-    const cost = await provider.lookupCost(generationId!).catch(() => null);
-    if (cost)
-      return {
-        costMicroUsd: cost.costMicroUsd,
-        usage: {
-          cost_source: "openrouter",
-          billed_duration_ms: cost.billedDurationMs,
-        },
-      };
-  }
+  const cost = generationId
+    ? await openRouterCost(ctx, provider, generationId, delays)
+    : null;
+  if (cost)
+    return {
+      costMicroUsd: cost.costMicroUsd,
+      usage: {
+        cost_source: "openrouter",
+        billed_duration_ms: cost.billedDurationMs,
+      },
+    };
   const rate = BigInt(
     ctx.claim.billing.rates?.provider_micro_usd_per_minute ??
       fallbackMicroUsdPerMinute,
@@ -398,12 +415,15 @@ async function runCall(
       delays,
     );
   if (outcome.kind === "unknown") {
-    // A response that started (it has an id) but was unusable: OpenRouter
-    // knows its cost, so it is recorded as failed. Otherwise it stays in doubt.
+    // A response that started (it has an id) but was unusable or timed out:
+    // once OpenRouter knows its cost, it is recorded as failed with that cost.
+    // Asked at once and again after each delay, as a long call's cost may be
+    // recorded late. Otherwise it stays in doubt (refunded at its deadline).
     if (outcome.generationId) {
-      const cost = await provider
-        .lookupCost(outcome.generationId)
-        .catch(() => null);
+      const cost = await openRouterCost(ctx, provider, outcome.generationId, [
+        0,
+        ...delays,
+      ]);
       if (cost) {
         failed(ctx, "unknown", {
           reason: outcome.reason,

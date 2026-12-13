@@ -234,7 +234,7 @@ LOCAL_VOICE_DESIGN_WORKER_ENABLED=true LOCAL_VOICE_DESIGN_PROVIDER=gemini script
 Sound effects (`sfx`) and Music (`bgm`) use Seed Audio 1.5 through OpenRouter. The spec is [Phase 8: SFX and Music](docs/plans/phase-8-sfx-music.md). Both are off until priced, and the local Worker runs them only on request:
 
 ```bash
-scripts/local migrate                    # applies 0024 (provider_budgets) to the local database
+scripts/local migrate                    # applies 0025 (provider_budgets) to the local database
 scripts/local seed-audio-pricing 30      # prices sfx (30 s hold) and bgm (45 s hold), $30 a month of OpenRouter budget
 LOCAL_SFX_WORKER_ENABLED=true LOCAL_BGM_WORKER_ENABLED=true scripts/local worker                                   # mock audio, free
 LOCAL_SFX_WORKER_ENABLED=true LOCAL_BGM_WORKER_ENABLED=true LOCAL_AUDIO_PROVIDER=openrouter scripts/local worker  # real OpenRouter, costs money

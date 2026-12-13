@@ -9,6 +9,7 @@ import {
   READ_ONLY,
   canEditLibrary,
   devTtsPreview,
+  hostedDialogue,
 } from "./config";
 import {
   authHeaders,
@@ -16,7 +17,11 @@ import {
   refreshSession,
   clearSession,
 } from "./auth";
-import { handle as backend } from "./backend";
+import {
+  handle as backend,
+  isAdminAccountPath,
+  isAdminGrantPath,
+} from "./backend";
 
 export class ApiError extends Error {
   code: string;
@@ -71,6 +76,8 @@ async function mock() {
 
 const orgLibraryPath =
   /^\/v1\/orgs\/[a-f0-9-]{36}\/(projects|assets)(?:\/([a-f0-9-]{36})(\/restore)?)?$/;
+const orgVoicePath =
+  /^\/v1\/orgs\/[a-f0-9-]{36}\/voices\/[a-f0-9-]{36}(?:\/(pick|trash|restore|keep))?$/;
 
 function isLibraryWrite(path: string, method: string | undefined) {
   const route = orgLibraryPath.exec(path);
@@ -91,7 +98,20 @@ async function send(
     devTtsPreview() &&
     /^\/v1\/orgs\/[a-f0-9-]{36}\/(estimates|jobs)$/.test(path);
   const libraryWrite = canEditLibrary() && isLibraryWrite(path, method);
-  if (READ_ONLY && method !== "GET" && !previewWrite && !libraryWrite) {
+  const voiceRoute = hostedDialogue() ? orgVoicePath.exec(path) : null;
+  const voiceWrite =
+    voiceRoute && method === (voiceRoute[1] ? "POST" : "PATCH");
+  const adminWrite =
+    (method === "POST" && isAdminGrantPath(path)) ||
+    (method === "PATCH" && isAdminAccountPath(path));
+  if (
+    READ_ONLY &&
+    method !== "GET" &&
+    !previewWrite &&
+    !libraryWrite &&
+    !voiceWrite &&
+    !adminWrite
+  ) {
     throw new ApiError("This workspace is read-only.", {
       code: "NOT_SUPPORTED",
     });

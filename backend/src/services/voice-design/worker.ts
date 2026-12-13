@@ -80,7 +80,11 @@ export type VoiceDesignWorker = {
   deadLetter(pool: Pool, jobId: string): Promise<string>;
   maintain(
     pool: Pool,
-    options: { send?: SendGeneration; deadline: number },
+    options: {
+      send?: SendGeneration;
+      deadline: number;
+      recoveryOnly?: boolean;
+    },
   ): Promise<object>;
 };
 
@@ -124,7 +128,7 @@ export function voiceDesignWorker({
       });
     },
     deadLetter: resolveVoiceDesignDeadLetter,
-    async maintain(pool, { send, deadline }) {
+    async maintain(pool, { send, deadline, recoveryOnly }) {
       const config = settings();
       const jobs = await repairItemJobs(
         pool,
@@ -133,6 +137,7 @@ export function voiceDesignWorker({
           batch: config.batch,
           cooldown: config.cooldownSeconds,
           reconciliationMinutes: config.reconciliationMinutes,
+          recoveryOnly,
         },
         deadline,
       );

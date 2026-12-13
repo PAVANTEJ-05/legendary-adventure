@@ -1,4 +1,4 @@
-// Migration 0024 (SFX and Music, docs/plans/phase-8-sfx-music.md), database
+// Migration 0025 (SFX and Music, docs/plans/phase-8-sfx-music.md), database
 // level. A throwaway database is migrated with the runtime grants, then priced
 // with scripts/sfx-music-pricing.sql. The runtime role (film_runtime) drives
 // every function the Worker and API call; the owner role only builds fixtures

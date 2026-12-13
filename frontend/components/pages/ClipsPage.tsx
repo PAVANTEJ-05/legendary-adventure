@@ -29,7 +29,7 @@ import {
   setCurrentProject,
 } from "@/lib/projects";
 import { store } from "@/lib/store";
-import { describeVoices } from "@/lib/voices";
+import { describeVoices, loadDesigned, loadLibrary } from "@/lib/voices";
 import Player from "../Player";
 import ClipActionsMenu from "../ClipActionsMenu";
 import Mp3DownloadButton from "../Mp3DownloadButton";
@@ -132,6 +132,9 @@ export default function ClipsPage({
     setSamples(samplesRef.current);
     refresh();
     loadProjects().catch(() => {});
+    // Speech cards name their voices: designed voices by name, library voices by their spelling.
+    loadDesigned().catch(() => {});
+    loadLibrary().catch(() => {});
   }
 
   // showClips(params): on every visit and whenever the query changes.
@@ -143,6 +146,7 @@ export default function ClipsPage({
   }, [active, query]);
 
   useOn("projects", rerender);
+  useOn("voices", rerender);
   useOn("clips-moved", () => {
     if (visible.current && !recycle) refresh();
   });
@@ -260,7 +264,7 @@ export default function ClipsPage({
       <article key={c.id} className={`clip ${live ? "" : "is-deleting"}`}>
         <div className="take-meta">
           <span className={`pill ${tagClass}`}>{tagText}</span>
-          {c.voices ? (
+          {AUDIO_TAGS[c.service] ? null : c.voices?.length ? (
             <strong title={describeVoices(c.voices)}>
               {describeVoices(c.voices)}
             </strong>

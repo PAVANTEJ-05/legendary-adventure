@@ -131,7 +131,8 @@ The `film-assets-prod` profile uses the console-based AWS CLI login. If its sess
 ```bash
 set -euo pipefail
 export AWS_PROFILE=film-assets-prod FILM_ASSETS_ACCOUNT=371861911846
-export FILM_ASSETS_FRONTEND_ORIGIN=https://legendary-adventure-vercel-xuoj.vercel.app
+export FILM_ASSETS_FRONTEND_ORIGIN=https://media-gen-store.vercel.app
+export FILM_ASSETS_PREVIOUS_FRONTEND_ORIGIN=https://legendary-adventure-vercel-xuoj.vercel.app
 read -rp 'Approved production alarm recipient: ' FILM_ASSETS_ALERT_EMAIL
 export AWS_PROFILE FILM_ASSETS_ACCOUNT FILM_ASSETS_FRONTEND_ORIGIN FILM_ASSETS_ALERT_EMAIL
 export AWS_REGION=ap-southeast-2 AWS_DEFAULT_REGION=ap-southeast-2 FILM_ASSETS_STAGE=prod
@@ -146,6 +147,8 @@ unset FILM_ASSETS_GITHUB_REPO FILM_ASSETS_WORKER_RESERVED_CONCURRENCY
 test "$(aws sts get-caller-identity --query Account --output text)" = "$FILM_ASSETS_ACCOUNT"
 [[ "$(aws sts get-caller-identity --query Arn --output text)" == arn:aws:sts::371861911846:assumed-role/AccountFullAccessRole/* ]]
 ```
+
+For the hostname cutover, `FILM_ASSETS_PREVIOUS_FRONTEND_ORIGIN` retains the old production origin in the Cognito callback and sign-out lists and API Gateway and S3 CORS. Set Vercel Production `NEXT_PUBLIC_PRODUCTION_ORIGIN` to the primary origin and rebuild. After hosted sign-in, sign-out, audio playback and `/admins` pass on the new URL, unset the previous-origin variable for the cleanup deployment.
 
 ### Prepare production Neon
 
@@ -239,7 +242,7 @@ JS
 )
 ```
 
-For this release expect 25 hashes (`0000` through `0024`; `0023` adds Voice Design and `0024` adds Sound effects, Music and the OpenRouter budget). Test the pooled `film_runtime` login separately with `SELECT current_user, current_database()` and a query against a granted table. Confirm the role lacks Neon admin membership and write access to identity columns. Use the pooled URL in the production Lambda secret.
+For this release expect 26 hashes (`0000` through `0025`; `0023` adds Voice Design, `0024` records Voice Design calls with an unknown cost and `0025` adds Sound effects, Music and the OpenRouter budget). Test the pooled `film_runtime` login separately with `SELECT current_user, current_database()` and a query against a granted table. Confirm the role lacks Neon admin membership and write access to identity columns. Use the pooled URL in the production Lambda secret.
 
 ### Bootstrap, review and deploy
 
@@ -305,7 +308,57 @@ aws cloudformation describe-stacks --stack-name FilmAssets-dev \
 
 Voice Design creates org-owned voices with Gemini at 1200 credits per created sample, 1 to 3 variants per design. It ships with the stack but stays off until each step below is done. [Plan](../docs/plans/phase-6-voice-design.md)
 
-1. **Database.** Before deploying, apply migration `0023` and the updated `backend/scripts/runtime-grants.sql` as the migration owner, as in step 1. Expect 24 journal rows.
+#### Update the existing Sydney production stack
+
+Use the existing `FilmAssetsProdToolkit` and its `filmprod` qualifier in account `371861911846`, region `ap-southeast-2`. Run the production profile and role checks above. From `infra/`, point CDK at the locally reviewed assembly with the API at 256 MB, Worker at 512 MB, and Voice Design Worker routing enabled.
+
+```bash
+prod_assembly=/tmp/la-prod-voice-activation-fixes
+prod_change_set=film-assets-prod-voice-activation-fixes
+
+node node_modules/aws-cdk/bin/cdk --app "$prod_assembly" \
+  diff FilmAssets-prod --profile film-assets-prod --toolkit-stack-name FilmAssetsProdToolkit --method template
+node node_modules/aws-cdk/bin/cdk --app "$prod_assembly" \
+  deploy FilmAssets-prod --profile film-assets-prod --toolkit-stack-name FilmAssetsProdToolkit --exclusively \
+  --method prepare-change-set --change-set-name "$prod_change_set"
+aws cloudformation describe-change-set --profile film-assets-prod --region ap-southeast-2 \
+  --stack-name FilmAssets-prod --change-set-name "$prod_change_set" \
+  --query '{status:Status,execution:ExecutionStatus,changes:Changes[].ResourceChange.{action:Action,id:LogicalResourceId,type:ResourceType,replacement:Replacement}}'
+```
+
+For this follow-up, expect a Worker code update and related CloudFormation dependency evaluation. The two Lambda functions, alarms, metric filters and default-off Voice Design parameter are already deployed. Review the change set for the intended stack, any resource removal or replacement, and any change to Cognito, API Gateway CORS, S3, queue mappings or the existing dialogue settings. Execute the reviewed change set and wait for `UPDATE_COMPLETE` before performing the rollout checks below. Use the previous accepted assembly for an application rollback and keep the additive Neon schema. [AWS CDK diff](https://docs.aws.amazon.com/cdk/v2/guide/ref-cli-cmd-diff.html) · [AWS CDK deployment methods](https://docs.aws.amazon.com/cdk/v2/guide/ref-cli-cmd-deploy.html)
+
+#### Roll out the Voice Design timeout fix
+
+For Sydney production in account `371861911846`, use `film-assets-prod` and the already-synthesized `/tmp/la-prod-voice-design-timeout` assembly. It allows one Gemini create request per variant to run up to 100 seconds. When time is short, the Worker records ambiguous calls for its scheduled lookup. The proposed CloudFormation update changes the code of `Worker11F36D0F` and may evaluate dependent references.
+
+Run the production account and role checks above. From `infra/`, prepare the change set:
+
+```bash
+node node_modules/aws-cdk/bin/cdk --app /tmp/la-prod-voice-design-timeout \
+  deploy FilmAssets-prod --profile film-assets-prod --toolkit-stack-name FilmAssetsProdToolkit --exclusively \
+  --method prepare-change-set --change-set-name film-assets-prod-voice-design-timeout
+aws cloudformation describe-change-set --profile film-assets-prod --region ap-southeast-2 \
+  --stack-name FilmAssets-prod --change-set-name film-assets-prod-voice-design-timeout \
+  --query 'Changes[].ResourceChange.{action:Action,id:LogicalResourceId,replacement:Replacement}'
+```
+
+Review the change set for the Worker code update, dependent evaluations, and zero replacements or removals. Execute the reviewed change set:
+
+```bash
+aws cloudformation execute-change-set --profile film-assets-prod --region ap-southeast-2 \
+  --stack-name FilmAssets-prod --change-set-name film-assets-prod-voice-design-timeout
+aws cloudformation wait stack-update-complete --profile film-assets-prod --region ap-southeast-2 \
+  --stack-name FilmAssets-prod
+```
+
+Check that the Worker is active with its new code hash. From a funded test workspace, create one fresh variant and verify its preview and single 1,200-credit settlement. For a failed call, check `voice_design_call_failed` in the Worker logs for the reason or provider HTTP status and code, and confirm the terminal ledger entry. For rollback, prepare and review a change set from `/tmp/la-prod-media-gen-store-assembly`, the prior production assembly with both frontend origins.
+
+#### Activation sequence
+
+The Sydney production schema, follow-up Worker and launch price are deployed. New Voice Design admission is enabled. The deployed Worker's completed inventory scan listed 32 prompted Gemini voices, and the maintenance counters showed zero wallet or budget mismatches and zero unknown attempts. Studio voice import, Vercel build verification and a funded browser smoke remain pending. A previous orphan-scan lease can cause a skipped scan for up to an hour. Use a completed scan to verify the Gemini list path. [Activation evidence](../SESSION_LOG.md#2026-12-12--production-voice-design-enabled)
+
+1. **Database.** Before deploying, apply migrations through `0024` and the updated `backend/scripts/runtime-grants.sql` as the migration owner, as in step 1. Expect 25 journal rows. A confirmed Gemini creation with missing usage settles customer credits once and retains the call's provider budget hold for cost review.
 2. **Deploy.** Deploy with `FILM_ASSETS_VOICE_DESIGN_WORKER_ENABLED=true`, which is set in the production target above. Then verify that the Worker has `VOICE_DESIGN_WORKER_ENABLED=true`, that `/film-assets/prod/config/voice-design-enabled` reads `false`, and that `/film-assets/prod/secrets/gemini-api-key` is present (the Worker uses the generation key).
 3. **Price.** In the verified direct owner session, run:
 
@@ -343,7 +396,7 @@ Sound effects (`sfx`) and Music (`bgm`) make one WAV clip from a text prompt wit
    ```
 
    Only the Worker can read this key. The API cannot.
-2. **Database.** Before deploying, apply migration `0024` and the updated `backend/scripts/runtime-grants.sql` as the migration owner, as in step 1. Expect 25 journal rows.
+2. **Database.** Before deploying, apply migration `0025` and the updated `backend/scripts/runtime-grants.sql` as the migration owner, as in step 1. Expect 26 journal rows.
 3. **Deploy.** Deploy with `FILM_ASSETS_SFX_WORKER_ENABLED=true` and `FILM_ASSETS_BGM_WORKER_ENABLED=true`, which are set in the production target above. Then verify that the Worker has `SFX_WORKER_ENABLED=true`, `BGM_WORKER_ENABLED=true` and `OPENROUTER_AUDIO_TIMEOUT_MS=110000`, and that `/film-assets/prod/config/sfx-enabled` and `/film-assets/prod/config/bgm-enabled` read `false`. To change the call timeout, set `FILM_ASSETS_OPENROUTER_AUDIO_TIMEOUT_MS`. It must stay more than 20 s under the 150 s Worker timeout, so synth rejects 130000 or more.
 4. **Price and budget.** In the verified direct owner session, run with the monthly OpenRouter cap in USD (30 at launch):
 

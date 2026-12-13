@@ -27,6 +27,20 @@ import type { Config } from "./config.js";
 import { configureDeploymentRole } from "./deployment-role.js";
 import { configureMonitoring } from "./monitoring.js";
 
+/**
+ * The Worker's run limit. A Music call (up to 200 s) plus 15 s for the run to
+ * start, 15 s for the cost lookup and upload and a 10 s margin fits; voice design keeps its own 140 s
+ * window inside its 180 s lease (worker.handler.ts voiceDesignRunMs).
+ */
+export const workerTimeoutSeconds = 240;
+/**
+ * The audio job lease: longer than a whole Worker run, so recovery never takes
+ * a Sound effects or Music job whose call is still running.
+ */
+export const audioLeaseSeconds = 300;
+/** Generation and dead-letter visibility: at least the Worker timeout. */
+export const queueVisibilitySeconds = 900;
+
 export class PlatformStack extends Stack {
   constructor(
     scope: Construct,
@@ -55,7 +69,7 @@ export class PlatformStack extends Stack {
       ],
       cors: [
         {
-          allowedOrigins: [config.frontendOrigin],
+          allowedOrigins: config.frontendOrigins,
           allowedMethods: [s3.HttpMethods.GET, s3.HttpMethods.HEAD],
           allowedHeaders: ["Range"],
           exposedHeaders: [
@@ -74,7 +88,7 @@ export class PlatformStack extends Stack {
     const queueName = `${name}-generation`;
     const queueArn = this.formatArn({ service: "sqs", resource: queueName });
     const queueDefaults = {
-      visibilityTimeout: Duration.seconds(900),
+      visibilityTimeout: Duration.seconds(queueVisibilitySeconds),
       encryption: sqs.QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
       removalPolicy: retainInProd,
@@ -207,7 +221,7 @@ export class PlatformStack extends Stack {
       },
     });
     const worker = createFunction("Worker", {
-      timeout: Duration.seconds(150),
+      timeout: Duration.seconds(workerTimeoutSeconds),
       memorySize: config.workerMemoryMb,
       reservedConcurrentExecutions: config.workerReservedConcurrency,
       environment: {
@@ -218,6 +232,8 @@ export class PlatformStack extends Stack {
         SFX_WORKER_ENABLED: String(config.sfxWorker),
         BGM_WORKER_ENABLED: String(config.bgmWorker),
         OPENROUTER_AUDIO_TIMEOUT_MS: String(config.openRouterAudioTimeoutMs),
+        OPENROUTER_MUSIC_TIMEOUT_MS: String(config.openRouterMusicTimeoutMs),
+        AUDIO_LEASE_SECONDS: String(audioLeaseSeconds),
       },
     });
     generation.grantSendMessages(api);
@@ -392,7 +408,7 @@ export class PlatformStack extends Stack {
     const http = new gateway.HttpApi(this, "HttpApi", {
       apiName: name,
       corsPreflight: {
-        allowOrigins: [config.frontendOrigin],
+        allowOrigins: config.frontendOrigins,
         allowMethods: [
           gateway.CorsHttpMethod.GET,
           gateway.CorsHttpMethod.POST,

@@ -147,7 +147,7 @@ it("lists Seed Audio for sfx and bgm in the catalog", async () => {
   });
   expect(byService.bgm.models[0].limits).toMatchObject({
     max_output_ms: 45_000,
-    duration_seconds: { min: 20, max: 360 },
+    duration_seconds: { min: 20, max: 180 },
     padding_seconds: 10,
   });
 });
@@ -203,7 +203,7 @@ it("estimates and admits a chosen length, and refuses one out of range", async (
     ["sfx", 0],
     ["sfx", 41],
     ["bgm", 19],
-    ["bgm", 361],
+    ["bgm", 181],
     ["sfx", 2.5],
   ] as const) {
     const refused = await as(
@@ -314,6 +314,7 @@ it("estimates, admits, runs and lists a sound effect", async () => {
     duration_ms: "6000",
     overage_credits: null,
     held_output_ms: 30_000,
+    voices: null, // only speech clips name their voices
   });
   const speech = await as(a, {
     path: at(a, "/assets"),

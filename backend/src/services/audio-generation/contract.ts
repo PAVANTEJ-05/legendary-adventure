@@ -3,7 +3,6 @@
  * (docs/plans/phase-8-sfx-music.md, "API contract"). Text prompts only.
  */
 import { z } from "zod";
-import { providerMaxOutputMs } from "../../integrations/openrouter/audio.js";
 import {
   admissionResponse,
   normalizeContent,
@@ -25,15 +24,18 @@ export const audioPromptLimits: Record<
 /**
  * The clip length a user may ask for, in whole seconds, and the padding held
  * past it (operator, 2026-12-13): Sound effects 1-40 s holding t+5 s, Music
- * 20 s to the provider's maximum holding t+10 s. No length asked ("Auto")
- * holds the price's max_output_ms and puts no length in the prompt.
+ * 20-180 s holding t+10 s. Music stops at 3 minutes (operator, 2026-12-13):
+ * one call may take 180 s, and a minute of Music took 35-86 s to generate, so
+ * longer lengths would mostly time out (refunded late, possibly still billed
+ * by OpenRouter). No length asked ("Auto") holds the price's max_output_ms and
+ * puts no length in the prompt.
  */
 export const audioDurationLimits: Record<
   AudioService,
   { min: number; max: number; padding: number }
 > = {
   sfx: { min: 1, max: 40, padding: 5 },
-  bgm: { min: 20, max: providerMaxOutputMs / 1000, padding: 10 },
+  bgm: { min: 20, max: 180, padding: 10 },
 };
 
 /**

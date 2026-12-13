@@ -123,7 +123,7 @@ describe("contract", () => {
     );
   });
 
-  it("accepts whole-second lengths of 1-40 s for SFX and 20-360 s for Music", () => {
+  it("accepts whole-second lengths of 1-40 s for SFX and 20-180 s for Music", () => {
     const ok = (service: "sfx" | "bgm", duration_seconds: unknown) =>
       audioRequest(service).safeParse({
         service,
@@ -138,11 +138,16 @@ describe("contract", () => {
       false,
       false,
     ]);
-    expect([20, 360].map((d) => ok("bgm", d))).toEqual([true, true]);
-    expect([19, 361].map((d) => ok("bgm", d))).toEqual([false, false]);
+    expect([20, 180].map((d) => ok("bgm", d))).toEqual([true, true]);
+    // Above 3 minutes a Music call would mostly time out (180 s per call).
+    expect([19, 181, 360].map((d) => ok("bgm", d))).toEqual([
+      false,
+      false,
+      false,
+    ]);
     expect(audioDurationLimits).toEqual({
       sfx: { min: 1, max: 40, padding: 5 },
-      bgm: { min: 20, max: 360, padding: 10 },
+      bgm: { min: 20, max: 180, padding: 10 },
     });
   });
 
@@ -285,7 +290,7 @@ describe("catalog", () => {
           limits: {
             prompt: { min: 3, max: 10_000 },
             max_output_ms: 45_000,
-            duration_seconds: { min: 20, max: 360 },
+            duration_seconds: { min: 20, max: 180 },
             padding_seconds: 10,
           },
         },

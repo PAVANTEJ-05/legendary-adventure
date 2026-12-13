@@ -2,6 +2,8 @@
 
 The workspace includes a local Express API, a Next.js starter, isolated PostgreSQL and a Phase 1 AWS CDK stack for Sydney. The product and deployment gates are in PROJECT_CONTEXT.md. The AWS instructions cover local synthesis and the operator’s dev deployment and verification steps. [Phase 1 AWS handoff](infra/README.md)
 
+Start with the [developer handbook](docs/developer-handbook.md) for local setup, platform admin tasks, production operations, and troubleshooting.
+
 ## Develop with Neon
 
 With your development credentials in backend/.env, run `pnpm --dir backend dev:neon`. Startup verifies a TLS connection with a read-only SELECT 1, closes the probe connection, then starts Express with the environment file loaded. To check connectivity alone, run `pnpm --dir backend db:check`. DATABASE_URL_POOLED takes precedence over DATABASE_URL. Docker is only needed for the isolated integration test. The Phase 0 health endpoint remains process-only.

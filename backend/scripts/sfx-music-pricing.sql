@@ -1,5 +1,5 @@
 -- Sound effects and Music launch price and OpenRouter budget (operator script).
--- Run as the migration owner after migration 0024 and the runtime grants, with
+-- Run as the migration owner after migration 0025 and the runtime grants, with
 -- the monthly OpenRouter cap in US dollars:
 --   psql "$DIRECT_OWNER_URL" -X -v ON_ERROR_STOP=1 -v openrouter_budget_usd=30 \
 --     -f backend/scripts/sfx-music-pricing.sql

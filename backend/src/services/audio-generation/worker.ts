@@ -25,12 +25,26 @@ const configuration = z.object({
     .regex(/^[1-9][0-9]{0,18}$/)
     .refine((value) => BigInt(value) <= maxPgBigint)
     .default("1000000"),
+  // One Sound effects call (they finish in seconds).
   OPENROUTER_AUDIO_TIMEOUT_MS: z.coerce
     .number()
     .int()
     .min(5_000)
     .max(129_999)
     .default(110_000),
+  // One Music call: a minute of music has taken 35-86 s to generate. At most
+  // 200 s: with the 15 s kept after it and the 10 s run margin, a longer call
+  // would leave no time in the 240 s Worker to start, so every Music job would
+  // be deferred until its dispatch deadline refunded it.
+  OPENROUTER_MUSIC_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(5_000)
+    .max(200_000)
+    .default(180_000),
+  // The audio job lease. It must outlast the whole Worker run (the Lambda
+  // timeout, 240 s), so recovery never takes a job whose call is still running.
+  AUDIO_LEASE_SECONDS: z.coerce.number().int().min(241).max(900).default(300),
   OPENROUTER_PCM_SAMPLE_RATE: z.coerce
     .number()
     .int()
@@ -45,14 +59,22 @@ const configuration = z.object({
   AUDIO_REPAIR_BATCH: z.coerce.number().int().min(1).max(25).default(5),
 });
 
+/** Kept after the call for the cost lookup, the upload and the settlement. */
+const afterCallMs = 15_000;
+
 export type AudioWorkerSettings = {
   leaseSeconds: number;
   reconciliationMinutes: number;
   cooldownSeconds: number;
   ceilingMicroUsd: bigint;
+  /** One Sound effects call. */
   timeoutMs: number;
-  /** The call, the cost lookup and the upload: the timeout plus 15 s. */
+  /** A Sound effects run: the call, the cost lookup and the upload (timeout + 15 s). */
   callReserveMs: number;
+  /** One Music call. */
+  musicTimeoutMs: number;
+  /** A Music run: the call, the cost lookup and the upload (timeout + 15 s). */
+  musicCallReserveMs: number;
   sampleRate: number;
   channels: 1 | 2;
   batch: number;
@@ -66,13 +88,20 @@ export function audioWorkerSettings(
   if (!parsed.success)
     throw new Error("Invalid audio generation configuration");
   const execution = mockExecutionSettings(env);
+  const data = parsed.data;
+  if (data.AUDIO_LEASE_SECONDS > execution.TTS_RECONCILIATION_MINUTES * 60)
+    throw new Error(
+      "The audio lease must end within the reconciliation window",
+    );
   return {
-    leaseSeconds: execution.WORKER_LEASE_SECONDS,
+    leaseSeconds: data.AUDIO_LEASE_SECONDS,
     reconciliationMinutes: execution.TTS_RECONCILIATION_MINUTES,
     cooldownSeconds: dispatchSettings(env).DISPATCH_COOLDOWN_SECONDS,
     ceilingMicroUsd: BigInt(parsed.data.AUDIO_GENERATION_MAX_MICRO_USD),
-    timeoutMs: parsed.data.OPENROUTER_AUDIO_TIMEOUT_MS,
-    callReserveMs: parsed.data.OPENROUTER_AUDIO_TIMEOUT_MS + 15_000,
+    timeoutMs: data.OPENROUTER_AUDIO_TIMEOUT_MS,
+    callReserveMs: data.OPENROUTER_AUDIO_TIMEOUT_MS + afterCallMs,
+    musicTimeoutMs: data.OPENROUTER_MUSIC_TIMEOUT_MS,
+    musicCallReserveMs: data.OPENROUTER_MUSIC_TIMEOUT_MS + afterCallMs,
     sampleRate: parsed.data.OPENROUTER_PCM_SAMPLE_RATE,
     channels: parsed.data.OPENROUTER_PCM_CHANNELS,
     batch: parsed.data.AUDIO_REPAIR_BATCH,
@@ -87,6 +116,19 @@ export type OpenAudioProvider = (
   service: AudioService,
   settings: AudioWorkerSettings,
 ) => Promise<AudioProvider | undefined>;
+
+/** One call's timeout and the time a run keeps for it, by service. */
+export function audioTiming(
+  settings: AudioWorkerSettings,
+  service: AudioService,
+) {
+  return service === "bgm"
+    ? {
+        timeoutMs: settings.musicTimeoutMs,
+        callReserveMs: settings.musicCallReserveMs,
+      }
+    : { timeoutMs: settings.timeoutMs, callReserveMs: settings.callReserveMs };
+}
 
 /** Services from comma-free env flags: which of sfx and bgm this Worker runs. */
 export function enabledAudioServices(flags: Record<AudioService, boolean>) {
@@ -132,7 +174,9 @@ export function audioGenerationWorker({
         settings: {
           leaseSeconds: config.leaseSeconds,
           ceilingMicroUsd: config.ceilingMicroUsd,
-          callReserveMs: config.callReserveMs,
+          // A run starts a call only with this much time left; otherwise the
+          // job stays ACCEPTED for redelivery (or its deadline refunds it).
+          callReserveMs: audioTiming(config, service).callReserveMs,
         },
       });
     },
@@ -145,7 +189,7 @@ export function audioGenerationWorker({
       ).rows[0];
       return disposition;
     },
-    async maintain(pool, { send, deadline }) {
+    async maintain(pool, { send, deadline, recoveryOnly }) {
       const config = settings();
       const jobs = await repairItemJobs(
         pool,
@@ -154,6 +198,8 @@ export function audioGenerationWorker({
           batch: config.batch,
           cooldown: config.cooldownSeconds,
           reconciliationMinutes: config.reconciliationMinutes,
+          // When this worker runs item repair, voice design's pause still holds.
+          recoveryOnly,
         },
         deadline,
       );

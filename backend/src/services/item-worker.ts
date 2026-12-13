@@ -10,6 +10,12 @@ import type { SendGeneration } from "../modules/jobs/dispatch.js";
 export type ItemWorker = {
   /** The services this worker runs. */
   services: readonly string[];
+  /**
+   * The longest this worker's run may take from the moment it is routed. The
+   * run's deadline is the sooner of the Worker's and this; a worker whose
+   * calls must end inside a short job lease sets it.
+   */
+  maxRunMs?: number;
   run(
     pool: Pool,
     jobId: string,
@@ -19,7 +25,12 @@ export type ItemWorker = {
   /** Item job repair first, then the worker's own maintenance. */
   maintain(
     pool: Pool,
-    options: { send?: SendGeneration; deadline: number },
+    options: {
+      send?: SendGeneration;
+      deadline: number;
+      /** Voice design is paused: repair and reconcile, send no new design. */
+      recoveryOnly?: boolean;
+    },
   ): Promise<object>;
 };
 
@@ -50,7 +61,18 @@ export function itemWorkers(
     services: workers.flatMap((worker) => worker.services),
     async run(pool, jobId, deadline) {
       const worker = await owner(pool, jobId);
-      return worker ? worker.run(pool, jobId, deadline) : { status: "skipped" };
+      if (!worker) return { status: "skipped" };
+      const cap =
+        worker.maxRunMs === undefined
+          ? undefined
+          : Date.now() + worker.maxRunMs;
+      const runDeadline =
+        deadline === undefined
+          ? cap
+          : cap === undefined
+            ? deadline
+            : Math.min(deadline, cap);
+      return worker.run(pool, jobId, runDeadline);
     },
     async deadLetter(pool, jobId) {
       // resolve_item_dead_letter is the same for every item service.

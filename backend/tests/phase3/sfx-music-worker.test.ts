@@ -381,17 +381,17 @@ it("holds a chosen Music length plus 10 s and charges a longer clip past it", as
   await expectConsistent();
 });
 
-it("holds at most the provider's 6 minutes for the longest Music length", async () => {
+it("holds 3 min 10 s for the longest Music length (3 minutes)", async () => {
   const a = await account(20_000n);
-  const { response } = await admit(a, "bgm", "Long ambient", undefined, 360);
-  expect(response.reserved_credits).toBe("13200");
+  const { response } = await admit(a, "bgm", "Long ambient", undefined, 180);
+  expect(response.reserved_credits).toBe("6967");
   const { rows } = await owner.query(
     "SELECT billing_details FROM jobs WHERE id=$1",
     [response.job_id],
   );
   expect(rows[0].billing_details).toMatchObject({
-    max_output_ms: 360_000,
-    item_exposure_micro_usd: "960000",
+    max_output_ms: 190_000,
+    item_exposure_micro_usd: "506667",
   });
 });
 
@@ -401,10 +401,7 @@ it("begins and settles every boundary length: admission's hold and begin_item_jo
     ["sfx", 1, 6_000, "220"],
     ["sfx", 40, 45_000, "1650"],
     ["bgm", 20, 30_000, "1100"],
-    ["bgm", 349, 359_000, "13164"],
-    ["bgm", 350, 360_000, "13200"],
-    ["bgm", 355, 360_000, "13200"],
-    ["bgm", 360, 360_000, "13200"],
+    ["bgm", 180, 190_000, "6967"],
   ] as const) {
     const label = `${service} ${seconds} s`;
     const { response } = await admit(a, service, "Rain", undefined, seconds);
@@ -521,6 +518,70 @@ it("skips a cost wait that would leave too little time, and records the estimate
   expect(provider.calls.some((c) => c.method === "lookupCost")).toBe(false);
   expect((await state(response.job_id)).usage).toMatchObject({
     cost_source: "estimated",
+  });
+  await expectConsistent();
+});
+
+it("prices a timed-out Music call once OpenRouter records its cost, and refunds the job", async () => {
+  const a = await account();
+  const { response } = await admit(a, "bgm");
+  const priced = clip(2_000);
+  await priced.generate({ model: "m", prompt: "warm-up" }); // issues mock-gen-1
+  const timedOut = mockAudioProvider({
+    outcome: () => ({
+      kind: "unknown",
+      reason: "timeout",
+      generationId: "mock-gen-1",
+    }),
+  });
+  let lookups = 0;
+  // Not recorded at once or after 3 s; found after 6 s.
+  timedOut.lookupCost = async (id) =>
+    ++lookups < 3 ? null : priced.lookupCost(id);
+  const slept: number[] = [];
+  await expect(
+    executeAudioJob(runtime, response.job_id, {
+      provider: timedOut,
+      store: memoryStore(),
+      settings: defaultLookups,
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+      log: () => {},
+    }),
+  ).resolves.toEqual({ status: "refunded" });
+  expect(slept).toEqual([3000, 3000]);
+  expect(await state(response.job_id)).toMatchObject({
+    status: "FAILED",
+    call: "FAILED",
+    charged: null,
+    error_code: "PROVIDER_TIMEOUT",
+    cost: costWithFee(5_000 / 1e6).toString(),
+  });
+
+  // Never recorded in time: the call stays in doubt, refunded at its deadline.
+  const second = await admit(a, "bgm");
+  const missing = mockAudioProvider({
+    outcome: () => ({
+      kind: "unknown",
+      reason: "timeout",
+      generationId: "mock-gen-404",
+    }),
+  });
+  missing.lookupCost = async () => null;
+  await expect(
+    executeAudioJob(runtime, second.response.job_id, {
+      provider: missing,
+      store: memoryStore(),
+      settings: defaultLookups,
+      sleep: async () => {},
+      log: () => {},
+    }),
+  ).resolves.toEqual({ status: "pending" });
+  expect(await state(second.response.job_id)).toMatchObject({
+    status: "PROCESSING",
+    call: "UNKNOWN",
+    charged: null,
   });
   await expectConsistent();
 });
@@ -856,6 +917,85 @@ it("reconciles a stored clip whose asset was not recorded, without a provider ca
   expect((await asset(job)).details).toMatchObject({ duration_ms: 3_000 });
   await expectConsistent();
 });
+
+it("still sends Sound effects and Music while new voice designs are paused", async () => {
+  const a = await account();
+  const sfx = await admit(a, "sfx");
+  const bgm = await admit(a, "bgm");
+  const send = vi.fn(async (_jobId: string) => undefined);
+  const repaired = await repairItemJobs(runtime, send, {
+    batch: 50,
+    cooldown: 60,
+    reconciliationMinutes: 15,
+    recoveryOnly: true,
+  });
+  expect(repaired).toMatchObject({ failed: 0 });
+  const sent = send.mock.calls.map(([id]) => id);
+  expect(sent).toContain(sfx.response.job_id);
+  expect(sent).toContain(bgm.response.job_id);
+  // Close both (refunded) so later repairs in this file do not see them.
+  for (const { response } of [sfx, bgm])
+    await runtime.query("SELECT resolve_item_dead_letter($1)", [
+      response.job_id,
+    ]);
+  await expectConsistent();
+});
+
+it("starts a Music call only with 195 s left, keeps a short-of-time job queued, and leases audio jobs for 300 s", async () => {
+  const a = await account();
+  const bgm = await admit(a, "bgm");
+  const sfx = await admit(a, "sfx");
+  // While the call runs, how long the job's lease has left.
+  const leases: number[] = [];
+  const openProvider = vi.fn(async () => {
+    const base = clip(1_000);
+    return {
+      ...base,
+      generate: async (request: Parameters<typeof base.generate>[0]) => {
+        const { rows } = await owner.query(
+          "SELECT round(extract(epoch FROM lease_expires_at - clock_timestamp()))::int AS s FROM jobs WHERE status='PROCESSING' AND lease_expires_at IS NOT NULL ORDER BY updated_at DESC LIMIT 1",
+        );
+        leases.push(rows[0].s);
+        return base.generate(request);
+      },
+    };
+  });
+  const worker = audioGenerationWorker({
+    services: ["sfx", "bgm"],
+    openProvider,
+    openStore: async () => memoryStore(),
+    settings: () => audioWorkerSettings({}),
+  });
+  // 150 s left: too little for a Music run (180 s call + 15 s), enough for
+  // Sound effects (110 s + 15 s).
+  const soon = Date.now() + 150_000;
+  await expect(worker.run(runtime, bgm.response.job_id, soon)).resolves.toEqual(
+    { status: "deferred" },
+  );
+  // Not begun: still ACCEPTED and held, no call, nothing charged or refunded.
+  expect(await state(bgm.response.job_id)).toMatchObject({
+    status: "ACCEPTED",
+    call: null,
+    charged: null,
+    reason: null,
+  });
+  await expect(worker.run(runtime, sfx.response.job_id, soon)).resolves.toEqual(
+    { status: "completed" },
+  );
+  // With enough time the deferred Music job runs on its next delivery.
+  await expect(
+    worker.run(runtime, bgm.response.job_id, Date.now() + 230_000),
+  ).resolves.toEqual({ status: "completed" });
+  expect(await state(bgm.response.job_id)).toMatchObject({
+    status: "COMPLETED",
+    charged: "37",
+  });
+  // Both calls ran under the 300 s audio lease (longer than the 240 s Worker).
+  expect(leases).toHaveLength(2);
+  for (const left of leases) expect(left).toBeGreaterThan(290);
+  await expectConsistent();
+  // Each completed run waits out the Worker's 3 s + 3 s cost lookups.
+}, 30_000);
 
 it("runs only the services it was given and resolves dead letters", async () => {
   const a = await account();

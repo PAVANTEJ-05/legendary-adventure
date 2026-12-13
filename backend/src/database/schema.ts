@@ -268,7 +268,7 @@ export const platformBudgets = pgTable(
 );
 
 // A monthly spending cap per provider, separate from platform_budgets
-// (migration 0024): OpenRouter SFX/Music spend is held and committed here.
+// (migration 0025): OpenRouter SFX/Music spend is held and committed here.
 export const providerBudgets = pgTable(
   "provider_budgets",
   {
@@ -328,7 +328,7 @@ export const creditAccounts = pgTable(
     }),
     check("credit_accounts_reserved_check", sql`reserved >= 0`),
     // available may go below zero only in an sfx/bgm overage settlement:
-    // trigger credit_accounts_available_guard (0024).
+    // trigger credit_accounts_available_guard (0025).
   ],
 );
 
@@ -572,7 +572,7 @@ export const jobAttempts = pgTable(
       name: "job_attempts_job_id_fkey",
     }),
     // budget_month: checked by the job_attempts_budget_month_guard trigger
-    // (migration 0024) against platform_budgets or provider_budgets.
+    // (migration 0025) against platform_budgets or provider_budgets.
     unique("job_attempts_id_job_uq").on(table.id, table.jobId),
     check(
       "job_attempts_phase_check",
@@ -1146,7 +1146,9 @@ export const jobCalls = pgTable(
       ((state = 'PLANNED') <= (submitted_at IS NULL))
       AND ((state IN ('SUBMITTED','SUCCEEDED','UNKNOWN')) <= (submitted_at IS NOT NULL))
       AND ((state IN ('SUCCEEDED','FAILED')) = (finished_at IS NOT NULL))
-      AND ((state IN ('SUCCEEDED','FAILED')) = (actual_micro_usd IS NOT NULL))
+      AND ((actual_micro_usd IS NOT NULL) <= (state IN ('SUCCEEDED','FAILED')))
+      AND ((state = 'FAILED') <= (actual_micro_usd IS NOT NULL))
+      AND ((state = 'SUCCEEDED' AND usage IS NOT NULL) <= (actual_micro_usd IS NOT NULL))
       AND ((state = 'SUCCEEDED') = (provider_ref IS NOT NULL))
       AND ((state = 'FAILED') = (error_code IS NOT NULL))`,
     ),

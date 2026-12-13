@@ -3,6 +3,11 @@ import test from "node:test";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { createApp } from "./app.js";
 import { readConfig, region } from "./config.js";
+import {
+  audioLeaseSeconds,
+  queueVisibilitySeconds,
+  workerTimeoutSeconds,
+} from "./platform-stack.js";
 
 const { stack } = createApp(readConfig({}));
 const template = Template.fromStack(stack);
@@ -23,7 +28,7 @@ test("Sydney has exactly two ARM64 Node 26 functions outside a VPC, with spendin
   }
   for (const [name, seconds, memory] of [
     ["api", 20, 256],
-    ["worker", 150, 1024],
+    ["worker", 240, 1024],
   ]) {
     template.hasResourceProperties("AWS::Lambda::Function", {
       FunctionName: `film-assets-dev-${name}`,
@@ -713,11 +718,15 @@ test("the Worker routes sound effects and music jobs only when the config opts i
   assert.equal(worker.SFX_WORKER_ENABLED, "false");
   assert.equal(worker.BGM_WORKER_ENABLED, "false");
   assert.equal(worker.OPENROUTER_AUDIO_TIMEOUT_MS, "110000");
+  assert.equal(worker.OPENROUTER_MUSIC_TIMEOUT_MS, "180000");
+  assert.equal(worker.AUDIO_LEASE_SECONDS, "300");
   assert.equal(worker.OPENROUTER_API_KEY, undefined);
   for (const key of [
     "SFX_WORKER_ENABLED",
     "BGM_WORKER_ENABLED",
     "OPENROUTER_AUDIO_TIMEOUT_MS",
+    "OPENROUTER_MUSIC_TIMEOUT_MS",
+    "AUDIO_LEASE_SECONDS",
   ]) {
     assert.equal(api[key], undefined);
   }
@@ -742,17 +751,44 @@ test("the Worker routes sound effects and music jobs only when the config opts i
   for (const env of [
     { FILM_ASSETS_SFX_WORKER_ENABLED: "yes" },
     { FILM_ASSETS_BGM_WORKER_ENABLED: "1" },
-    // The Worker times out at 150 s; the call must end over 20 s earlier.
     { FILM_ASSETS_OPENROUTER_AUDIO_TIMEOUT_MS: "130000" },
     { FILM_ASSETS_OPENROUTER_AUDIO_TIMEOUT_MS: "abc" },
+    // A Music call plus 40 s (start, cost lookup and upload, margin) must fit
+    // the 240 s Worker, or every Music job would be deferred.
+    { FILM_ASSETS_OPENROUTER_MUSIC_TIMEOUT_MS: "200001" },
+    { FILM_ASSETS_OPENROUTER_MUSIC_TIMEOUT_MS: "999" },
   ]) {
     assert.throws(() => readConfig(env));
   }
+  assert.equal(readConfig({}).openRouterMusicTimeoutMs, 180000);
+  assert.equal(
+    readConfig({ FILM_ASSETS_OPENROUTER_MUSIC_TIMEOUT_MS: "200000" })
+      .openRouterMusicTimeoutMs,
+    200000,
+  );
   assert.equal(
     readConfig({ FILM_ASSETS_OPENROUTER_AUDIO_TIMEOUT_MS: "129999" })
       .openRouterAudioTimeoutMs,
     129999,
   );
+});
+
+test("no audio job is lost to a long Music call: lease > Worker run > longest call", () => {
+  // The longest Music call allowed, plus 15 s for the run to start, the 15 s
+  // after it and the 10 s run margin, fits the Worker; the Worker run ends
+  // before the audio lease; SQS does not redeliver a message while the Worker
+  // that holds it can still be running.
+  const longestMusicMs = 200_000;
+  assert.throws(() =>
+    readConfig({
+      FILM_ASSETS_OPENROUTER_MUSIC_TIMEOUT_MS: String(longestMusicMs + 1),
+    }),
+  );
+  assert.ok(
+    15_000 + longestMusicMs + 15_000 + 10_000 <= workerTimeoutSeconds * 1000,
+  );
+  assert.ok(audioLeaseSeconds > workerTimeoutSeconds);
+  assert.ok(queueVisibilitySeconds >= workerTimeoutSeconds);
 });
 
 test("production audio at 512 MB uses separate resources and defaults paid dialogue off", () => {
@@ -793,5 +829,47 @@ test("production audio at 512 MB uses separate resources and defaults paid dialo
   assert.doesNotMatch(
     JSON.stringify(template.toJSON()),
     /film-assets\/dev|film-assets-dev/,
+  );
+});
+
+test("a frontend hostname cutover registers both origins for Cognito, API, and audio", () => {
+  const origin = "https://media.example.com";
+  const previous = "https://old.example.com";
+  const env = {
+    FILM_ASSETS_STAGE: "prod",
+    FILM_ASSETS_ACCOUNT: "111111111111",
+    FILM_ASSETS_FRONTEND_ORIGIN: origin,
+    FILM_ASSETS_CALLBACK_URL: `${origin}/auth/callback`,
+    FILM_ASSETS_LOGOUT_URL: origin,
+  };
+  const cutover = Template.fromStack(
+    createApp(
+      readConfig({ ...env, FILM_ASSETS_PREVIOUS_FRONTEND_ORIGIN: previous }),
+    ).stack,
+  );
+  cutover.hasResourceProperties("AWS::Cognito::UserPoolClient", {
+    CallbackURLs: [`${origin}/auth/callback`, `${previous}/auth/callback`],
+    LogoutURLs: [origin, previous],
+  });
+  cutover.hasResourceProperties("AWS::ApiGatewayV2::Api", {
+    CorsConfiguration: { AllowOrigins: [origin, previous] },
+  });
+  cutover.hasResourceProperties("AWS::S3::Bucket", {
+    CorsConfiguration: {
+      CorsRules: [
+        Match.objectLike({
+          AllowedOrigins: [origin, previous],
+          AllowedMethods: ["GET", "HEAD"],
+        }),
+      ],
+    },
+  });
+  assert.throws(() =>
+    readConfig({ ...env, FILM_ASSETS_PREVIOUS_FRONTEND_ORIGIN: "https://*" }),
+  );
+  assert.deepEqual(
+    readConfig({ ...env, FILM_ASSETS_PREVIOUS_FRONTEND_ORIGIN: origin })
+      .frontendOrigins,
+    [origin],
   );
 });

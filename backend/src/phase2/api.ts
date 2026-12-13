@@ -35,6 +35,10 @@ import {
 import type { SpokenTokenCounter } from "../integrations/gemini/count-tokens.js";
 import { fullGeminiOutputTokens } from "../modules/pricing/dialogue-estimate.js";
 import { manualCreditGrant } from "../modules/credits/grants.js";
+import {
+  listAdminOrganizations,
+  readAdminOverview,
+} from "../modules/admin/dashboard.js";
 import { findServiceModule } from "../services/registry.js";
 import { voiceRoutes } from "../services/voice-design/routes.js";
 import { resolveDialogueVoices } from "../services/voice-design/resolve-voice.js";
@@ -127,10 +131,19 @@ const projections = {
   projects: `id, name, status, ${timestamp} AS created_at, trashed_at, purge_after`,
   // overage_credits: extra charged because an sfx or bgm clip ran longer than
   // its hold (the OVERAGE entry's unique operation key); held_output_ms: the
-  // length that job reserved.
+  // length that job reserved. voices: a speech clip's voices from its job's
+  // input, one per speaker for dialogue (null for other services or an erased input).
   assets: `id, job_id, project_id, (SELECT j.service FROM jobs j WHERE j.id=assets.job_id) AS service, title, media_type, bytes::text, details->>'duration_ms' AS duration_ms, deletion_status AS status, ${timestamp} AS created_at, deletion_requested_at AS trashed_at, purge_after,
     (SELECT (-l.available_delta)::text FROM credit_ledger l WHERE l.operation_key='overage:'||assets.job_id::text) AS overage_credits,
-    (SELECT (j.billing_details->>'max_output_ms')::int FROM jobs j WHERE j.id=assets.job_id AND j.service IN ('sfx','bgm')) AS held_output_ms`,
+    (SELECT (j.billing_details->>'max_output_ms')::int FROM jobs j WHERE j.id=assets.job_id AND j.service IN ('sfx','bgm')) AS held_output_ms,
+    (SELECT CASE
+        WHEN jsonb_typeof(j.normalized_input->'speakers')='array' THEN
+          (SELECT jsonb_agg(jsonb_build_object('speaker',s->>'id','voice_id',s->>'voice_id') ORDER BY n)
+             FROM jsonb_array_elements(j.normalized_input->'speakers') WITH ORDINALITY AS e(s,n)
+            WHERE s->>'voice_id' IS NOT NULL)
+        WHEN j.normalized_input->>'voice_id' IS NOT NULL THEN
+          jsonb_build_array(jsonb_build_object('speaker',NULL,'voice_id',j.normalized_input->>'voice_id'))
+      END FROM jobs j WHERE j.id=assets.job_id AND j.service='tts') AS voices`,
   jobs: `id, project_id, service, status, reserved_credits::text, charged_credits::text, safe_error_code, ${timestamp} AS created_at,
     CASE WHEN service='voice_design' AND billing_details->>'schema_version'='3'
       THEN (billing_details->>'items')::int END AS variants,
@@ -872,6 +885,17 @@ export function phase2(options: Phase2Dependencies) {
     if (!(await isPlatformAdmin(res.locals.pool as Pool, res.locals.user.id)))
       throw forbidden();
     next();
+  });
+  router.get("/admin/orgs", async (req, res) => {
+    const directory = await listAdminOrganizations(
+      res.locals.pool as Pool,
+      req.query,
+    );
+    res.set("Cache-Control", "private, no-store").json(directory);
+  });
+  router.get("/admin/overview", async (_req, res) => {
+    const overview = await readAdminOverview(res.locals.pool as Pool);
+    res.set("Cache-Control", "private, no-store").json(overview);
   });
   router.post("/admin/orgs/:orgId/credits/grants", async (req, res) => {
     const org = uuid.parse(req.params.orgId).toLowerCase();

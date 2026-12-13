@@ -56,7 +56,7 @@ const bgmService = (enabled = true) => ({
       limits: {
         prompt: { min: 3, max: 10000 },
         max_output_ms: 45000,
-        duration_seconds: { min: 20, max: 360 },
+        duration_seconds: { min: 20, max: 180 },
         padding_seconds: 10,
       },
     },
@@ -450,6 +450,55 @@ test("hosted jobs: the status filter is passed on, for the account's active-job 
     () => ({ status: 200, data: { items: [], next_cursor: null } }),
   );
   assert.match(sent[0].path, /[?&]status=ACCEPTED%2CPROCESSING(&|$)/);
+});
+
+test("hosted clips: a speech clip keeps its voices; sound effects and music have none", async () => {
+  const voices = [
+    { speaker: "host", voice_id: "Kore" },
+    { speaker: "guest", voice_id: "voice_abc123" },
+  ];
+  const { res } = await hosted(
+    "GET",
+    `/v1/orgs/${ORG}/assets?service=tts,sfx,bgm&limit=30`,
+    undefined,
+    () => ({
+      status: 200,
+      data: {
+        items: [
+          {
+            id: "a-1",
+            job_id: "j-1",
+            service: "tts",
+            duration_ms: "900",
+            status: "ACTIVE",
+            voices,
+          },
+          {
+            id: "a-2",
+            job_id: "j-2",
+            service: "sfx",
+            duration_ms: "4000",
+            status: "ACTIVE",
+            voices: null,
+          },
+          {
+            id: "a-3",
+            job_id: "j-3",
+            service: "bgm",
+            duration_ms: "6000",
+            status: "ACTIVE",
+          },
+        ],
+        next_cursor: null,
+      },
+    }),
+  );
+  assert.deepEqual(
+    res.data.items.map((clip: any) => clip.voices),
+    [voices, null, null],
+  );
+  const { describeVoices } = await import("../lib/voices");
+  assert.equal(describeVoices([{ speaker: null, voice_id: "Kore" }]), "Kore");
 });
 
 test("hosted clips: the service filter is passed on and each clip keeps its job's service", async () => {
@@ -1556,7 +1605,7 @@ test("length request: Auto leaves duration_seconds out; a chosen length is sent"
   });
 });
 
-test("length range: from the catalog's duration_seconds, else the page's (sfx 1-40, bgm 20-360)", () => {
+test("length range: from the catalog's duration_seconds, else the page's (sfx 1-40, bgm 20-180)", () => {
   assert.deepEqual(audio.audioLimits(sfxService().models[0])?.duration, {
     min: 1,
     max: 40,
@@ -1564,7 +1613,7 @@ test("length range: from the catalog's duration_seconds, else the page's (sfx 1-
   assert.deepEqual(
     audio.audioLimits(bgmService().models[0], audio.AUDIO_PAGES.music)
       ?.duration,
-    { min: 20, max: 360 },
+    { min: 20, max: 180 },
   );
   // The catalog's own range wins
   const narrow = {
@@ -1595,7 +1644,7 @@ test("length range: from the catalog's duration_seconds, else the page's (sfx 1-
         { credits_per_unit: "2200", limits: { duration_seconds: bad } },
         audio.AUDIO_PAGES.music,
       )?.duration,
-      { min: 20, max: 360 },
+      { min: 20, max: 180 },
     );
   }
   // The slider's value stays inside the range, in whole seconds
@@ -1727,7 +1776,7 @@ test("hosted length: duration_seconds is forwarded on estimates and jobs, and le
   assert.ok(!("duration_seconds" in auto.sent[0].body));
 });
 
-test("mock length: sfx holds t + 5 s, bgm t + 10 s capped at 6 min; Auto keeps the catalog hold", async () => {
+test("mock length: sfx holds t + 5 s, bgm t + 10 s up to its 3 min maximum; Auto keeps the catalog hold", async () => {
   fresh();
   const estimate = async (service: "sfx" | "bgm", t: number | null) =>
     (
@@ -1750,9 +1799,7 @@ test("mock length: sfx holds t + 5 s, bgm t + 10 s capped at 6 min; Auto keeps t
   for (const [t, ms] of [
     [20, 30000],
     [120, 130000],
-    [350, 360000],
-    [355, 360000],
-    [360, 360000],
+    [180, 190000],
   ]) {
     const e = await estimate("bgm", t);
     assert.equal(e.max_output_ms, ms, `bgm ${t} s`);
@@ -1773,7 +1820,7 @@ test("mock length: out of range or not a whole number is refused with 400", asyn
     ["sfx", 2.5],
     ["sfx", "10"],
     ["bgm", 19],
-    ["bgm", 361],
+    ["bgm", 181],
   ];
   for (const [service, t] of bad) {
     const res = await call("POST", org("/estimates"), {

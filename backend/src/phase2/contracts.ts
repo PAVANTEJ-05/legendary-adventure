@@ -77,6 +77,17 @@ export const assetResponse = z.object({
     .describe(
       "Extra credits charged because the clip ran longer than its hold (sfx, bgm)",
     ),
+  voices: z
+    .array(
+      z.object({
+        speaker: z.string().nullable(),
+        voice_id: z.string(),
+      }),
+    )
+    .nullable()
+    .describe(
+      "A speech clip's voices, one per speaker for dialogue; null for other services",
+    ),
   held_output_ms: z
     .number()
     .int()
