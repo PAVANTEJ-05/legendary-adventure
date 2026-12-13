@@ -4,7 +4,6 @@ import { healthResponse } from "./health.js";
 import { ZodError } from "zod";
 import { phase2, type Phase2Dependencies } from "./phase2/api.js";
 import { ApiError } from "./common/api-error.js";
-import { activeJobLimitMessage } from "./modules/jobs/admission.js";
 
 export function createApp(
   log: (entry: object) => void = (entry) => console.log(JSON.stringify(entry)),
@@ -21,18 +20,7 @@ export function createApp(
     );
     next();
   });
-  // 16 KB bodies, except estimates and jobs: a Music prompt may be 10 000
-  // characters, 40 000 bytes of UTF-8 or 120 000 as \u-escaped JSON.
-  const json = express.json({ limit: "16kb" });
-  const largeJson = express.json({ limit: "128kb" });
-  const largeBody = /^\/v1\/orgs\/[^/]+\/(estimates|jobs)\/?$/;
-  app.use((req, res, next) =>
-    (req.method === "POST" && largeBody.test(req.path) ? largeJson : json)(
-      req,
-      res,
-      next,
-    ),
-  );
+  app.use(express.json({ limit: "16kb" }));
   app.get("/", (_req, res) => res.send("Hello World!"));
   app.get("/health", (_req, res) => res.json(healthResponse));
   app.options("/v1/*preflight", (_req, res) => res.status(204).end());
@@ -60,7 +48,11 @@ export function createApp(
             ? new ApiError(400, "INVALID_REQUEST", "Invalid request")
             : err.constraint === "jobs_active_per_org_limit"
               ? // The jobs trigger of migration 0023 (at most 3 active jobs).
-                new ApiError(409, "ACTIVE_JOB_LIMIT", activeJobLimitMessage)
+                new ApiError(
+                  409,
+                  "ACTIVE_JOB_LIMIT",
+                  "An active generation already exists",
+                )
               : new ApiError(
                   409,
                   "PROJECT_NAME_TAKEN",

@@ -1,19 +1,18 @@
 "use client";
 
 // The credit pill in the top bar and its hover card: balance, held credits and the last few ledger entries.
-// The card opens on hover and on keyboard focus. A balance below zero is marked on the pill. Extra-length charges
-// (last_overage) and why the balance is below zero are notifications (the bell next to it, lib/notifications.ts);
-// the card only points at them while some are unread.
 
 import Link from "next/link";
 import { useReducer } from "react";
 import { fmtCredits } from "@/lib/api";
-import { balanceNegative, creditsCardNote } from "@/lib/audio";
-import { emit } from "@/lib/bus";
 import { SUPPORTS } from "@/lib/config";
-import { LEDGER_LABELS, deltaText, useCredits } from "@/lib/credits";
+import {
+  LEDGER_LABELS,
+  NO_CREDITS,
+  deltaText,
+  useCredits,
+} from "@/lib/credits";
 import { fullTime, relTime } from "@/lib/format";
-import { unreadCount, unreadText, useNotifications } from "@/lib/notifications";
 import { FadedText, cx } from "./ui";
 
 export default function CreditsBadge() {
@@ -24,12 +23,10 @@ export default function CreditsBadge() {
   const available = balance?.available;
   const held = balance?.reserved ?? 0;
   const hasHeld = Number(held) > 0;
-  const negative = balanceNegative(available);
-  const pointer = unreadText(unreadCount(useNotifications()));
 
   return (
     <div
-      className={cx("credits", hasHeld && "holding", negative && "negative")}
+      className={cx("credits", hasHeld && "holding")}
       id="credits"
       onMouseEnter={refresh}
     >
@@ -51,26 +48,19 @@ export default function CreditsBadge() {
       <div className="credits-card" id="credits-card" role="tooltip">
         <div className="cc-row cc-balance">
           <span>Available</span>
-          <strong className={negative ? "negative" : ""}>
-            {balance ? fmtCredits(available) : "–"}
-          </strong>
+          <strong>{balance ? fmtCredits(available) : "–"}</strong>
         </div>
         <div className="cc-row">
           <span>Reserved</span>
           <strong className={hasHeld ? "held" : ""}>{fmtCredits(held)}</strong>
         </div>
-        <p className="cc-note">{creditsCardNote(balance)}</p>
-        {pointer ? (
-          <p className="cc-pointer" id="credits-pointer">
-            <button
-              type="button"
-              className="link"
-              onClick={() => emit("notifications-open")}
-            >
-              {pointer}
-            </button>
-          </p>
-        ) : null}
+        <p className="cc-note">
+          {balance && !Number(available) && !hasHeld
+            ? NO_CREDITS
+            : hasHeld
+              ? "Held while a generation runs. You are charged for the audio made, and the rest comes back."
+              : "Credits are held here while a generation runs."}
+        </p>
         {SUPPORTS.creditHistory ? (
           <h3 className="cc-title">Recent activity</h3>
         ) : (

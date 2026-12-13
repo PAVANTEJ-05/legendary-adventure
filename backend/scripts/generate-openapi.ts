@@ -39,12 +39,6 @@ import {
   voiceDesignRequest,
 } from "../src/services/voice-design/contract.js";
 import {
-  audioAdmissionRequest,
-  audioAdmissionResponse,
-  audioEstimateResponse,
-  audioRequest,
-} from "../src/services/audio-generation/contract.js";
-import {
   adminVoiceListResponse,
   catalogResponse,
   makeAdminVoiceListQuery,
@@ -213,44 +207,24 @@ add("patch", "/v1/admin/accounts/{kind}/{id}", "updateAccountState", 204, {
   body: adminAccount,
 });
 add("post", org + "/estimates", "estimateGeneration", 200, {
-  body: z.union([
-    estimateRequest,
-    dialogueRequest,
-    voiceDesignRequest,
-    audioRequest("sfx"),
-    audioRequest("bgm"),
-  ]),
+  body: z.union([estimateRequest, dialogueRequest, voiceDesignRequest]),
   rateLimited: true,
-  out: z.union([
-    estimateResponse,
-    voiceDesignEstimateResponse,
-    audioEstimateResponse,
-  ]),
+  out: z.union([estimateResponse, voiceDesignEstimateResponse]),
 });
 add("post", org + "/jobs", "admitGeneration", 202, {
   body: z.union([
     admissionRequest,
     dialogueRequest.extend({ max_authorized_credits: positiveDecimal }),
     voiceDesignAdmissionRequest,
-    audioAdmissionRequest("sfx"),
-    audioAdmissionRequest("bgm"),
   ]),
-  out: z.union([
-    admissionResponse,
-    voiceDesignAdmissionResponse,
-    audioAdmissionResponse,
-  ]),
+  out: z.union([admissionResponse, voiceDesignAdmissionResponse]),
   rateLimited: true,
   idempotent: true,
   description: "Durable admission or authorized replay",
   conflict: errorResponse.extend({
     error: errorResponse.shape.error.extend({
       estimate: z
-        .union([
-          estimateResponse,
-          voiceDesignEstimateResponse,
-          audioEstimateResponse,
-        ])
+        .union([estimateResponse, voiceDesignEstimateResponse])
         .optional(),
     }),
   }),

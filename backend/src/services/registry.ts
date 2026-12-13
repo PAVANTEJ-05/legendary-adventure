@@ -16,7 +16,6 @@ import type { Pool, PoolClient } from "pg";
 import type { z } from "zod";
 import type { AdmissionConfig } from "../modules/jobs/admission.js";
 import type { JobIdentity } from "../modules/jobs/replay.js";
-import { bgmModule, sfxModule } from "./audio-generation/index.js";
 import { voiceDesignModule } from "./voice-design/index.js";
 
 /** The jobs API response of every admission (contracts.ts admissionResponse). */
@@ -65,11 +64,7 @@ export interface ServiceModule<Estimate = unknown, Admission = unknown> {
   catalogEntry?(db: Pick<Pool, "query">): Promise<object>;
 }
 
-const modules: readonly ServiceModule[] = [
-  voiceDesignModule,
-  sfxModule as ServiceModule,
-  bgmModule as ServiceModule,
-];
+const modules: readonly ServiceModule[] = [voiceDesignModule];
 
 export const serviceModules: ReadonlyMap<string, ServiceModule> = new Map(
   modules.map((module) => [module.service, module]),
