@@ -140,6 +140,33 @@ The existing `/v1` routes, Cognito JWT, org membership middleware and error enve
   - `OPENROUTER_PCM_SAMPLE_RATE` (default `24000`) and `OPENROUTER_PCM_CHANNELS` (default `1`), used only when the response's Content-Type does not state them. The probe call confirms them.
 - **Local mode.** `LOCAL_SFX_WORKER_ENABLED` and `LOCAL_BGM_WORKER_ENABLED`, plus `LOCAL_AUDIO_PROVIDER=mock|openrouter` (key `OPENROUTER_API_KEY` in `backend/.env`).
 
+## Production release preflight for `e2f7700`
+
+The operator authorized the production preflight on 2026-12-13. `main` and `origin/main` already point at `e2f7700`. The 25 production Neon hashes and journal timestamps match `0000` through `0024` exactly. Only `0025_sfx_music` is pending. Live `FilmAssets-prod` was `UPDATE_COMPLETE`. Speak and Voice Design were enabled, legacy generation was off, and the two new OpenRouter admission flags did not exist yet.
+
+Node 26 backend typecheck, 52 targeted PostgreSQL migration and SFX/Music tests, the production frontend build, Lambda bundling, and 20 CDK assertions passed. Strict offline synthesis wrote `/tmp/la-prod-e2f7700`. Template SHA-256 is `e745cfc35f5ae59a6f4620191aa16fdb52c42de555b2feac11fc664760adc8a5`. Relative to the live template, the candidate updates both Lambda bundles, the Worker timeout and environment, and scoped IAM and alarm permissions. It adds two default-off SSM parameters, one metric filter and one alarm. No template resources were removed and the stack outputs matched. The OpenRouter Worker routes ship with the release. New paid submissions stay off through the SSM admission flags.
+
+The operator applies the [production Neon procedure](../../infra/README.md#prepare-production-neon) in account `371861911846`'s production environment, targeting Neon branch `br-sweet-river-bkwsq52d` and database `neondb`. Record a restore point and confirm the only pending migration is `0025`. Apply it and the reviewed runtime grants before updating the Lambda code. Expect 26 hashes after commit. Then prepare the production Sydney change set from repository root:
+
+```bash
+export AWS_PROFILE=film-assets-prod AWS_REGION=ap-southeast-2 AWS_DEFAULT_REGION=ap-southeast-2
+test "$(aws sts get-caller-identity --query Account --output text)" = 371861911846 || exit 1
+pnpm --dir infra exec cdk --app /tmp/la-prod-e2f7700 deploy FilmAssets-prod \
+  --exclusively --toolkit-stack-name FilmAssetsProdToolkit \
+  --method prepare-change-set --change-set-name film-assets-prod-e2f7700
+aws cloudformation describe-change-set --stack-name FilmAssets-prod \
+  --change-set-name film-assets-prod-e2f7700 \
+  --query 'Changes[].ResourceChange.{Action:Action,Id:LogicalResourceId,Replacement:Replacement}'
+```
+
+Review for the prepared Lambda and IAM changes and the four new resources. Stop on an unexpected replacement, removal or environment change. After review, the operator executes `aws cloudformation execute-change-set --stack-name FilmAssets-prod --change-set-name film-assets-prod-e2f7700` and `aws cloudformation wait stack-update-complete --stack-name FilmAssets-prod`. Verify `/health`, one scheduled maintenance pass, both existing Gemini flags, both OpenRouter admission flags still `false`, and the original dev stack. Check that Vercel Production points at the matching frontend revision via the existing Git integration. The [OpenRouter activation procedure](../../infra/README.md#turn-on-sound-effects-and-music) is separate and includes the production credential, pricing and budget, commercial rights and paid smoke gates. If the release is unhealthy, stop new admissions for the affected service, keep recovery running if healthy, and use a reviewed change set from the last accepted assembly. Preserve migration and financial history.
+
+The operator made a one-time exception for this release on December 13. `0025_sfx_music` and the runtime grants committed together. An independent read verified the exact 26-entry journal, and `film_runtime` could query the new budget table. The production stack reached `UPDATE_COMPLETE` at 14:34:53 UTC. `/health` returned 200, the Speak API preflight returned 204, and the public `/speak` page returned 200. GitHub reported a successful Vercel deployment for `e2f7700`. The Worker reported a 240-second timeout and two enabled queue mappings. Its 14:38 UTC maintenance pass reported zero accounting mismatches and zero orphan voices. Gemini dialogue and Voice Design remained enabled. Both OpenRouter admission flags read `false`.
+
+Later on December 13 the operator requested activation and confirmed commercial use rights and acceptance of prompt retention. The production key was installed in Parameter Store. Readback confirmed the launch prices, USD 30 monthly app budget, enabled provider control and both production admission flags at `true`. Public `/sfx` and `/music` returned 200, and the provider failure alarm read `OK`. The paid generation and settlement smoke is pending.
+
+No live migration, deployment, provider activation, paid request, or Git push was made during this preflight.
+
 ## Implementation notes (2026-12-12)
 
 What was built, and the small technical decisions taken while building it.
