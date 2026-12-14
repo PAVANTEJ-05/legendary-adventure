@@ -513,6 +513,7 @@ export default function DesignPage({ active }: { active: boolean }) {
             className="btn btn-sm btn-primary"
             disabled={locked}
             aria-label={`Keep ${label}`}
+            data-tour="design-keep"
             onClick={() => v && keep(v, candidates)}
           >
             {picking ? <span className="spinner" /> : null}
@@ -632,6 +633,7 @@ export default function DesignPage({ active }: { active: boolean }) {
                 type="button"
                 className="btn btn-primary"
                 ref={useRefBtn}
+                data-tour="design-use"
                 onClick={() => {
                   emit("use-voice", fromServer(kept));
                   router.push("/speak");
@@ -702,7 +704,7 @@ export default function DesignPage({ active }: { active: boolean }) {
         >
           <div className="field">
             <span className="label">Start from an idea</span>
-            <div className="chips" id="idea-chips">
+            <div className="chips" id="idea-chips" data-tour="design-ideas">
               {IDEAS.map((idea) => (
                 <button
                   key={idea.label}
@@ -723,7 +725,7 @@ export default function DesignPage({ active }: { active: boolean }) {
             </div>
           </div>
 
-          <div className="field">
+          <div className="field" data-tour="design-name">
             <label className="label" htmlFor="design-name">
               Name{" "}
               <span className="aside">{`${textLength(name)} / ${nameMax}`}</span>
@@ -740,7 +742,7 @@ export default function DesignPage({ active }: { active: boolean }) {
             />
           </div>
 
-          <div className="field">
+          <div className="field" data-tour="design-description">
             <label className="label" htmlFor="design-desc">
               Describe the voice{" "}
               <span
@@ -771,7 +773,7 @@ export default function DesignPage({ active }: { active: boolean }) {
           </div>
 
           <div className="row">
-            <div className="field">
+            <div className="field" data-tour="design-language">
               <label className="label" htmlFor="design-lang">
                 Language and accent
               </label>
@@ -789,7 +791,7 @@ export default function DesignPage({ active }: { active: boolean }) {
                 ))}
               </select>
             </div>
-            <div className="field">
+            <div className="field" data-tour="design-gender">
               <span className="label" id="gender-label">
                 Gender
               </span>
@@ -814,8 +816,15 @@ export default function DesignPage({ active }: { active: boolean }) {
             </div>
           </div>
 
-          <details className="advanced" id="remix-details" ref={remixRef}>
-            <summary>Start from a voice</summary>
+          <details
+            className="advanced"
+            id="remix-details"
+            ref={remixRef}
+            data-tour="design-remix"
+          >
+            <summary data-tour="design-remix-toggle">
+              Start from a voice
+            </summary>
             <div className="field">
               <span className="label" id="remix-label">
                 Base voice <span className="aside">Optional</span>
@@ -846,7 +855,7 @@ export default function DesignPage({ active }: { active: boolean }) {
           </details>
 
           {limits ? (
-            <div className="field">
+            <div className="field" data-tour="design-variants">
               <span className="label" id="variants-label">
                 Variants
               </span>
@@ -870,7 +879,12 @@ export default function DesignPage({ active }: { active: boolean }) {
                   </button>
                 ))}
               </div>
-              <p className="hint" id="design-estimate" aria-live="polite">
+              <p
+                className="hint"
+                id="design-estimate"
+                data-tour="design-estimate"
+                aria-live="polite"
+              >
                 <span className="cost-tag">
                   {estimateLine(limits.creditsPerUnit, variants)}
                 </span>{" "}
@@ -917,6 +931,7 @@ export default function DesignPage({ active }: { active: boolean }) {
               type="submit"
               className="btn btn-primary btn-lg"
               id="design-submit"
+              data-tour="design-submit"
               title="Ctrl + Enter"
               disabled={busy || running || Boolean(block)}
             >
@@ -932,6 +947,7 @@ export default function DesignPage({ active }: { active: boolean }) {
           <div
             className={cx("panel result", running && "designing")}
             id="design-result"
+            data-tour="design-result"
             aria-live="polite"
             aria-busy={running || result.kind === "loading" || undefined}
           >

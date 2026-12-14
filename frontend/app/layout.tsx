@@ -5,6 +5,8 @@ import "@fontsource/poppins/600.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "./globals.css";
+import "./tour.css";
+import "./help.css";
 import { SPRITE } from "@/components/sprite";
 
 export const metadata: Metadata = {

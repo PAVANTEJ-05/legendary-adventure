@@ -155,7 +155,7 @@ export default function VoiceBrowser(opts: VoiceBrowserProps) {
     );
     return (
       <>
-        <div className="toolbar">
+        <div className="toolbar" data-tour="voices-yours">
           {list.cap != null ? (
             <span
               className={cx("hint", list.count >= list.cap && "counter warn")}
@@ -470,7 +470,7 @@ export default function VoiceBrowser(opts: VoiceBrowserProps) {
     const results = filterLibrary(library, filters);
     return (
       <>
-        <div className="toolbar">
+        <div className="toolbar" data-tour="voices-filters">
           <input
             className="input search"
             type="search"
@@ -610,7 +610,7 @@ export default function VoiceBrowser(opts: VoiceBrowserProps) {
   return (
     <>
       {tabs.length > 1 ? (
-        <div className="tabs" role="tablist">
+        <div className="tabs" role="tablist" data-tour="voices-tabs">
           {tabs.map((t) => {
             const count =
               t === "designed"

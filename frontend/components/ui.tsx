@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type MouseEvent,
 } from "react";
+import { inTourUi } from "@/lib/tour";
 
 /** Join class names, skipping empty ones. */
 export const cx = (...names: (string | false | null | undefined)[]) =>
@@ -61,7 +62,9 @@ export function FadedText({
 
 // ---------------------------------------------------------------------------
 // Overflow menu: <details class="menu">. Items: [label, onClick, tone?, { checked }?], "-" for a divider,
-// or { heading } for a small group title.
+// or { heading } for a small group title. A click outside closes it, except a click on the tour overlay (a tour step
+// may be showing it). `tour` names its anchors for the guided tours: the <summary> gets data-tour={tour} and the
+// item list data-tour={`${tour}-menu`}.
 
 export type MenuItem =
   | "-"
@@ -70,6 +73,7 @@ export type MenuItem =
 
 if (typeof document !== "undefined") {
   document.addEventListener("click", (e) => {
+    if (inTourUi(e.target)) return;
     for (const m of document.querySelectorAll<HTMLDetailsElement>(
       "details.menu[open]",
     )) {
@@ -86,6 +90,7 @@ export function Menu({
   className,
   disabled,
   title,
+  tour,
 }: {
   items: MenuItem[];
   label?: string;
@@ -94,6 +99,8 @@ export function Menu({
   className?: string;
   disabled?: boolean;
   title?: string;
+  /** The data-tour name of the summary; the item list is `${tour}-menu`. */
+  tour?: string;
 }) {
   const ref = useRef<HTMLDetailsElement>(null);
   return (
@@ -107,11 +114,16 @@ export function Menu({
         className={cx("btn btn-sm btn-quiet", !text && "btn-icon")}
         aria-label={label}
         title={label}
+        data-tour={tour}
       >
         <Icon name={icon} />
         {text}
       </summary>
-      <div className="menu-pop" role="menu">
+      <div
+        className="menu-pop"
+        role="menu"
+        data-tour={tour ? `${tour}-menu` : undefined}
+      >
         {items.map((item, i) => {
           if (item === "-")
             return <div key={i} className="menu-sep" role="separator" />;

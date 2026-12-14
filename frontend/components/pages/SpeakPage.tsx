@@ -44,6 +44,7 @@ import {
   setCurrentProject,
 } from "@/lib/projects";
 import { store } from "@/lib/store";
+import { TOUR_OPEN_ATTR, inTourUi } from "@/lib/tour";
 import { toast } from "@/lib/toast";
 import { confirmDialog } from "@/lib/dialogs";
 import { Icon, cx, fade } from "@/components/ui";
@@ -172,13 +173,15 @@ export default function SpeakPage({ active }: { active: boolean }) {
       menuRef.current = null;
       setMenu(null);
     };
+    // Clicks and keys on the tour overlay leave the menu alone: a tour step may be showing it.
     const onClick = (e: MouseEvent) => {
       const m = menuRef.current;
+      if (inTourUi(e.target)) return;
       if (m && !m.button.closest(".block-head")?.contains(e.target as Node))
         close();
     };
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape" && menuRef.current) {
+      if (e.key === "Escape" && menuRef.current && !inTourUi(e.target)) {
         const b = menuRef.current.button;
         close();
         b.focus();
@@ -279,7 +282,8 @@ export default function SpeakPage({ active }: { active: boolean }) {
         kind,
         button,
         left: button.offsetLeft,
-        focus: true,
+        // Opened by a tour step: the focus stays on the tour card.
+        focus: !button.hasAttribute(TOUR_OPEN_ATTR),
         typeahead: false,
         replaceLt: false,
         query: null,
@@ -372,7 +376,9 @@ export default function SpeakPage({ active }: { active: boolean }) {
       );
   }
   useEffect(() => {
-    if (importOpen) importRef.current?.focus();
+    const opener = document.getElementById("toggle-import");
+    if (importOpen && !opener?.hasAttribute(TOUR_OPEN_ATTR))
+      importRef.current?.focus();
   }, [importOpen]);
 
   function importScript() {
@@ -815,7 +821,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
             conversation.
           </p>
         </div>
-        <div className="project-pick">
+        <div className="project-pick" data-tour="speak-project">
           <label htmlFor="speak-project">
             <Icon name="folder" />
             Save to
@@ -862,7 +868,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
             }
           }}
         >
-          <div className="blocks" id="blocks">
+          <div className="blocks" id="blocks" data-tour="speak-blocks">
             {s.blocks.map((block, i) => {
               const sp = speakerOf(s, block.speaker);
               return (
@@ -889,6 +895,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
               type="button"
               className={cx("add-block", noDialogue && "unavailable")}
               id="add-block"
+              data-tour="speak-add-block"
               disabled={noDialogue}
               {...fade(noDialogue)}
               onClick={addBlock}
@@ -896,7 +903,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
               <Icon name="plus" />
               Add speech block
             </button>
-            <div className="blocks-foot-end">
+            <div className="blocks-foot-end" data-tour="speak-counter">
               <span
                 className={cx("counter", (tooLong || estimateFailed) && "warn")}
                 id="script-counter"
@@ -911,6 +918,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
                   noDialogue && "unavailable",
                 )}
                 id="toggle-import"
+                data-tour="speak-import"
                 aria-label="Paste a script"
                 title="Paste a script"
                 aria-expanded={importOpen}
@@ -924,7 +932,12 @@ export default function SpeakPage({ active }: { active: boolean }) {
             </div>
           </div>
 
-          <div className="import-box" id="import-box" hidden={!importOpen}>
+          <div
+            className="import-box"
+            id="import-box"
+            data-tour="speak-import-box"
+            hidden={!importOpen}
+          >
             <div className="field">
               <label className="label" htmlFor="import-text">
                 Paste a script
@@ -1006,13 +1019,14 @@ export default function SpeakPage({ active }: { active: boolean }) {
               </label>
             )}
             {preview ? (
-              <p id="speak-model" className="hint">
+              <p id="speak-model" className="hint" data-tour="speak-model">
                 Gemini 3.8 Flash TTS{dialoguePreview ? "" : " · Kore"}
               </p>
             ) : SUPPORTS.catalog ? (
               <select
                 className="select"
                 id="speak-model"
+                data-tour="speak-model"
                 value={model || ""}
                 hidden={models.length < 1}
                 onChange={(e) => {
@@ -1030,6 +1044,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
               <select
                 className="select unavailable"
                 id="speak-model"
+                data-tour="speak-model"
                 value=""
                 disabled
                 {...fade(true)}
@@ -1045,6 +1060,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
                 noCatalog && "unavailable",
               )}
               id="speak-submit"
+              data-tour="speak-submit"
               title="Ctrl + Enter"
               aria-describedby="speak-cost"
               disabled={submitDisabled}
@@ -1055,6 +1071,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
               <span
                 className="cost-tag"
                 id="speak-cost"
+                data-tour="speak-cost"
                 hidden={!est}
                 title="Estimated price"
                 aria-label={
@@ -1072,7 +1089,11 @@ export default function SpeakPage({ active }: { active: boolean }) {
           </div>
         </form>
 
-        <aside className="panel takes" aria-labelledby="takes-title">
+        <aside
+          className="panel takes"
+          aria-labelledby="takes-title"
+          data-tour="speak-takes"
+        >
           <div className="takes-head">
             <div>
               <h2 className="section-title" id="takes-title">
@@ -1090,6 +1111,7 @@ export default function SpeakPage({ active }: { active: boolean }) {
               }
               className="btn btn-sm btn-quiet"
               id="takes-all"
+              data-tour="speak-takes-all"
             >
               {currentProject ? "Open project" : "All clips"}
             </Link>

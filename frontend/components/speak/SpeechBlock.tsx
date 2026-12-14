@@ -229,6 +229,7 @@ export default function SpeechBlock({
           aria-haspopup="menu"
           aria-expanded={isOpen("speaker")}
           title="Speaker and voice"
+          data-tour="speak-voice"
           disabled={noLibrary}
           {...fade(noLibrary)}
           onClick={(e) => a.toggleMenu(block, "speaker", e.currentTarget)}
@@ -242,6 +243,7 @@ export default function SpeechBlock({
           className={cx("block-chip", block.style && "has-value")}
           aria-haspopup="menu"
           aria-expanded={isOpen("style")}
+          data-tour="speak-style"
           title={
             block.style ? `Style: ${block.style}` : "How this block is read"
           }
@@ -258,6 +260,7 @@ export default function SpeechBlock({
           aria-haspopup="menu"
           aria-expanded={isOpen("tags")}
           title="Insert a sound or pause"
+          data-tour="speak-tokens"
           onClick={(e) => a.toggleMenu(block, "tags", e.currentTarget)}
         >
           <span className="mono dim">{"< >"}</span>
@@ -282,6 +285,7 @@ export default function SpeechBlock({
               menu.kind === "style" ? "styles" : menu.kind === "tags" && "tags",
             )}
             role="menu"
+            data-tour={`speak-menu-${menu.kind}`}
             style={{ left: `${menu.left}px` }}
           >
             {menuItems()}

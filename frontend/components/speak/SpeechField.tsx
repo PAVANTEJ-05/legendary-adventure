@@ -79,6 +79,7 @@ export default function SpeechField({
     <div
       ref={el}
       className="block-text"
+      data-tour="speak-text"
       role="textbox"
       aria-multiline="true"
       aria-label={`Block ${index + 1} text`}

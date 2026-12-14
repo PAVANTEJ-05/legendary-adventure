@@ -1,0 +1,547 @@
+/* Help button, help menu and the Settings > Help tab. */
+
+/* ---------- Top bar: wrappers that carry a tour anchor, and the "?" button ---------- */
+
+.topbar-slot {
+  display: flex;
+}
+
+.help {
+  position: relative;
+  display: flex;
+}
+.help-btn svg {
+  width: 19px;
+  height: 19px;
+  stroke: currentColor;
+}
+.help-btn[aria-expanded="true"] {
+  color: var(--cue);
+}
+
+/* A tour step that points into the credits card shows it as on hover (the overlay sets data-tour-open on the pill). */
+.credits[data-tour-open] .credits-card {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+/* The menu: a fixed header and footer, and the list of tours between them scrolls when it is taller than the room. */
+.help-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  width: 368px;
+  max-width: calc(100vw - 32px);
+  /* --help-room: the height left under the panel's top, set by HelpMenu while it is open (phones have a tall bar). */
+  max-height: min(76vh, 640px, var(--help-room, 100vh));
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--r-panel) - 4px);
+  box-shadow: var(--shadow-pop);
+  animation: help-in 0.15s ease-out;
+}
+.help-panel:focus {
+  outline: none;
+}
+.help-panel:focus-visible {
+  box-shadow: var(--shadow-pop), var(--focus);
+}
+@keyframes help-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.help-head {
+  flex: none;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--line-2);
+}
+.help-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.help-sub {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+
+.help-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 10px 12px;
+  /* Soft shadows at an edge that has more to scroll to; the "local" layers cover them at the ends. */
+  background:
+    linear-gradient(var(--surface) 30%, transparent) top / 100% 28px no-repeat
+      local,
+    linear-gradient(transparent, var(--surface) 70%) bottom / 100% 28px
+      no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgba(20, 30, 50, 0.13), transparent)
+      top / 100% 10px no-repeat scroll,
+    radial-gradient(
+        farthest-side at 50% 100%,
+        rgba(20, 30, 50, 0.13),
+        transparent
+      )
+      bottom / 100% 10px no-repeat scroll;
+}
+.help-group-title {
+  margin: 14px 8px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+/* "On this page": the current page's tour, with its chapters */
+.help-here-card {
+  padding: 12px;
+  background: var(--cue-wash);
+  border-radius: var(--r-control);
+}
+.help-here-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.help-here-card .help-item-mark {
+  background: var(--surface);
+}
+.help-here-go {
+  flex: none;
+  margin-left: auto;
+}
+.help-here-card .help-done {
+  margin-left: 0;
+}
+.help-jump {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--cue) 16%, transparent);
+}
+.help-jump-label {
+  display: block;
+  margin: 0 0 7px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cue-strong);
+}
+.help-chapters {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.help-chip {
+  padding: 3px 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: left;
+  color: var(--ink-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  cursor: pointer;
+}
+.help-chip:hover {
+  color: var(--cue-strong);
+  border-color: var(--cue-glow);
+}
+.help-chip:focus-visible {
+  color: var(--cue-strong);
+}
+
+/* The other tours: one row each, with a toggle for a tour's chapters */
+.help-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.help-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 2px;
+}
+.help-row > .help-chapters {
+  grid-column: 1 / -1;
+  /* Under the title: the row's padding, its mark and the gap. */
+  padding: 2px 8px 10px 52px;
+}
+.help-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 8px;
+  margin: 0;
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-control);
+  text-align: left;
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+}
+.help-item:hover {
+  background: var(--line-2);
+}
+.help-item:focus-visible {
+  background: var(--cue-wash);
+}
+.help-item-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-pill);
+  background: var(--cue-wash);
+  color: var(--cue);
+}
+.help-item-mark svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+}
+.help-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+.help-item-text strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.help-item-text small {
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.help-done {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  border-radius: var(--r-pill);
+  background: var(--ok-wash);
+  color: var(--ok);
+}
+.help-done svg {
+  width: 12px;
+  height: 12px;
+  stroke: currentColor;
+}
+.help-disclose {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--ink-3);
+  background: transparent;
+  border: 0;
+  border-radius: var(--r-control);
+  cursor: pointer;
+}
+.help-disclose:hover {
+  color: var(--ink);
+  background: var(--line-2);
+}
+.help-disclose svg {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  transition: transform 0.15s;
+}
+.help-disclose[aria-expanded="true"] {
+  color: var(--cue-strong);
+}
+.help-disclose[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.help-panel-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  padding: 11px 18px 12px;
+  border-top: 1px solid var(--line-2);
+}
+.help-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--cue-strong);
+  text-decoration: none;
+  border-radius: 6px;
+}
+.help-all:hover {
+  text-decoration: underline;
+}
+.help-all svg {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  transform: rotate(-90deg);
+}
+.help-tip {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.help-panel kbd,
+.help-keys kbd {
+  display: inline-block;
+  min-width: 1.7em;
+  padding: 0 5px;
+  /* The mono font draws arrows very small; the system font draws them at a readable size. */
+  font-family:
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+}
+
+/* ---------- Settings: a line under each tab's title on what it is for ---------- */
+
+.section-intro {
+  margin: 0 0 16px;
+  max-width: 72ch;
+  font-size: 14px;
+  color: var(--ink-3);
+}
+.page-head p.section-intro {
+  max-width: 72ch;
+}
+
+/* "What the history entries mean" / "What the statuses mean" */
+.help-glossary {
+  margin-top: 14px;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+.help-glossary summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 600;
+  color: var(--cue-strong);
+  border-radius: var(--r-control);
+}
+.help-glossary summary::-webkit-details-marker {
+  display: none;
+}
+.help-glossary summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+.help-glossary[open] summary::before {
+  transform: rotate(45deg);
+}
+.help-glossary dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin: 10px 0 0;
+  padding: 4px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+}
+.help-glossary dl > div {
+  display: grid;
+  grid-template-columns: 170px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 0;
+}
+.help-glossary dl > div + div {
+  border-top: 1px solid var(--line-2);
+}
+.help-glossary dt {
+  font-weight: 600;
+  color: var(--ink);
+}
+.help-glossary dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+/* ---------- Settings > Help & tours ---------- */
+
+.guide-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
+}
+.guide-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px;
+}
+.guide-card .btn {
+  align-self: flex-start;
+}
+.guide-card-body {
+  min-width: 0;
+}
+.guide-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.guide-card-done svg {
+  width: 12px;
+  height: 12px;
+  stroke: currentColor;
+}
+.guide-card-summary {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+.guide-card-meta {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.guide-card-jump {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-2);
+}
+.guide-card-jump .help-chip {
+  background: var(--surface-2);
+}
+
+.help-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 18px;
+  align-items: start;
+}
+.help-keys dl {
+  margin: 10px 0 0;
+}
+.help-keys dl > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+.help-keys dl > div + div {
+  border-top: 1px solid var(--line-2);
+}
+.help-keys dt {
+  flex: none;
+  min-width: 96px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.help-keys dd {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+.help-reset .hint {
+  margin: 6px 0 12px;
+}
+.help-reset .btn {
+  margin-left: -10px;
+  color: var(--cue-strong);
+}
+
+@media (max-width: 860px) {
+  .help-foot {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .help-glossary dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .help-panel {
+    animation: none;
+  }
+  .help-disclose svg,
+  .help-glossary summary::before {
+    transition: none;
+  }
+}
+
+/* Phones: the "?" button is not at the screen edge, so the menu spans the top bar instead of hanging off the left. */
+@media (max-width: 640px) {
+  .topbar {
+    position: relative;
+  }
+  .help {
+    position: static;
+  }
+  .help-panel {
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+  }
+}

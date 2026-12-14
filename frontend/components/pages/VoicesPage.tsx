@@ -46,7 +46,7 @@ export default function VoicesPage({
           </p>
         </div>
       </header>
-      <div id="voices-browser">
+      <div id="voices-browser" data-tour="voices-browser">
         {initialTab !== null ? (
           <VoiceBrowser
             mode="browse"
