@@ -190,7 +190,7 @@ export const speak: Tour = {
       target: "speak-submit",
       figure: "job-lifecycle",
       title: "While it's being made",
-      body: "The button counts the seconds and you can keep working. Settings → Jobs lists every job in this workspace.",
+      body: "The button counts the seconds and you can keep working. Settings → Activity lists every job in this workspace.",
       bullets: [
         "Queued: waiting to start; its credits are held",
         "Generating: being made now",

@@ -1,6 +1,6 @@
 "use client";
 
-// Settings: Account (read-only, from /v1/me), Credits (balance and ledger), Jobs, and Help & tours (every guided
+// Settings: Account (read-only, from /v1/me), Credits (balance and ledger), Activity, and Help & tours (every guided
 // tour and the reset of tour progress), plus the job details dialog. Each tab opens with a line on what it is for.
 // Elements a guided tour points at carry data-tour="name" (lib/tour.ts).
 
@@ -75,15 +75,14 @@ const ROLE_LABELS: Record<string, string> = {
 const creditsText = (j: any) =>
   j.charged_credits != null
     ? `${fmtCredits(j.charged_credits)} charged`
-    : ["COMPLETED", "FAILED"].includes(j.status)
-      ? "Returned"
+    : j.status === "COMPLETED" || j.status === "FAILED"
+      ? "No charge recorded"
       : `${fmtCredits(j.reserved_credits)} held`;
 
 // The ledger panel appends, like the original: an "empty" note, rows, and errors after them.
 type LedgerEntry =
   | { kind: "row"; e: any }
   | { kind: "empty" }
-  | { kind: "unsupported" }
   | { kind: "error"; text: string };
 
 type JobsView =
@@ -108,7 +107,7 @@ export default function SettingsPage({
   const ledgerCursor = useRef<string | null>(null);
   const ledgerGen = useRef(0); // a reset drops the results of loads started before it
 
-  // Jobs tab
+  // Activity tab
   const [jobs, setJobs] = useState<JobsView>({ kind: "none" });
   const [jobsMoreHidden, setJobsMoreHidden] = useState(true);
   const [jobsMoreDisabled, setJobsMoreDisabled] = useState(false);
@@ -141,7 +140,6 @@ export default function SettingsPage({
 
   async function loadLedger() {
     if (!SUPPORTS.creditHistory) {
-      setLedger([{ kind: "unsupported" }]);
       setLedgerMoreHidden(true);
       return;
     }
@@ -218,12 +216,11 @@ export default function SettingsPage({
     }
   }
 
-  // The original ran showAccount / showCreditsPage / showJobs on every route change to a settings tab.
   useEffect(() => {
-    jobsVisible.current = active && tab === "jobs";
+    jobsVisible.current = active && tab === "activity";
     if (!active) return;
     if (tab === "credits") showCreditsPage();
-    if (tab === "jobs") loadJobs(false);
+    if (tab === "activity") loadJobs(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, tab]);
 
@@ -296,7 +293,7 @@ export default function SettingsPage({
         >
           {tabLink("account", "Account", "user")}
           {tabLink("credits", "Credits", "coin")}
-          {tabLink("jobs", "Jobs", "jobs")}
+          {tabLink("activity", "Activity", "jobs")}
           <Link
             role="tab"
             id="tab-help"
@@ -399,9 +396,7 @@ export default function SettingsPage({
               <p className="section-intro">
                 Credits pay for everything you generate in this workspace.
                 Available is what you can spend now. Reserved is held for
-                generations still running: you&apos;re charged only for the
-                audio made, and the rest comes back. The history below lists
-                every charge, refund and top-up.
+                generations still running.
               </p>
             </div>
           </header>
@@ -447,19 +442,17 @@ export default function SettingsPage({
               ))}
             </div>
           ) : null}
+          <h3 className="list-title">Credit history</h3>
           <div className="panel" id="ledger-rows" data-tour="settings-ledger">
+            {!SUPPORTS.creditHistory && (
+              <div className="empty-state compact">
+                <p>Transaction history is unavailable for this workspace.</p>
+                <Link className="btn btn-sm" href="/settings/activity">
+                  View generation activity
+                </Link>
+              </div>
+            )}
             {ledger.map((x, i) => {
-              if (x.kind === "unsupported")
-                return (
-                  <div
-                    key={i}
-                    className="empty-state compact unavailable"
-                    title="Not available yet"
-                  >
-                    <strong>Credit history</strong>
-                    Credits added and used will be listed here.
-                  </div>
-                );
               if (x.kind === "empty")
                 return (
                   <div key={i} className="empty-state compact">
@@ -474,8 +467,16 @@ export default function SettingsPage({
                   </p>
                 );
               const e = x.e;
+              const Row = e.job_id ? "button" : "div";
               return (
-                <div key={i} className="job-row">
+                <Row
+                  key={e.id}
+                  className={cx("job-row", e.job_id && "link")}
+                  {...(e.job_id && {
+                    type: "button" as const,
+                    onClick: () => openJob(e.job_id),
+                  })}
+                >
                   <span
                     className={`pill ${Number(e.available_delta) > 0 ? "ok" : ""}`}
                   >
@@ -483,7 +484,7 @@ export default function SettingsPage({
                   </span>
                   <span className="job-summary">
                     {e.job_id
-                      ? "Generation"
+                      ? "Generation details"
                       : (e.reason_code || "").replace(/_/g, " ").toLowerCase()}
                   </span>
                   <strong className="ledger-amount">{deltaText(e)}</strong>
@@ -494,7 +495,7 @@ export default function SettingsPage({
                   >
                     {relTime(e.created_at)}
                   </time>
-                </div>
+                </Row>
               );
             })}
           </div>
@@ -527,21 +528,23 @@ export default function SettingsPage({
 
         <section
           className="settings-panel"
-          id="settings-jobs"
-          data-tab="jobs"
+          id="settings-activity"
+          data-tab="activity"
           role="tabpanel"
-          aria-labelledby="tab-jobs"
-          hidden={tab !== "jobs"}
+          aria-labelledby="tab-activity"
+          hidden={tab !== "activity"}
         >
           <header className="page-head sub-head">
             <div>
-              <h2 className="section-title">Jobs</h2>
+              <h2 className="section-title">Activity</h2>
               <p className="section-intro">
-                Every generation started in this workspace, newest first, with
-                its status. Open one to see what it cost, the script and
-                settings it used, and why it failed if it did.
+                Generations in this workspace, newest first. Each row shows its
+                status and credits held or charged. Open a row for job details.
               </p>
             </div>
+            <Link className="btn btn-sm" href="/settings/credits">
+              View credits
+            </Link>
           </header>
           <div className="panel" id="jobs-list" data-tour="settings-jobs">
             {jobs.kind === "error" ? (

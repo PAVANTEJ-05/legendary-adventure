@@ -113,7 +113,7 @@ const welcome: Tour = {
       target: "credits-card-activity",
       placement: "left",
       title: "Recent activity",
-      body: "Your last few balance changes, newest first. Each shows what happened, how long ago, and the amount: green when credits came in.\n\nSee all credit activity opens the full history in Settings → Credits.",
+      body: "In demo mode, your latest credit transactions appear here. Open Settings → Credits for your balance and the Credit history section.",
     },
     {
       id: "bell",
@@ -278,7 +278,7 @@ const settings: Tour = {
   sections: [
     { title: "Account", step: "tabs" },
     { title: "Credits", step: "available" },
-    { title: "Jobs", step: "jobs" },
+    { title: "Activity", step: "jobs" },
     { title: "Help & tours", step: "guides" },
   ],
   steps: [
@@ -291,7 +291,7 @@ const settings: Tour = {
         bullets: [
           "Account: who you are and your workspace",
           "Credits: your balance and its history",
-          "Jobs: every generation in this workspace",
+          "Activity: every generation in this workspace",
           "Help & tours: guides for every page",
         ],
       },
@@ -322,7 +322,7 @@ const settings: Tour = {
         id: "usage",
         target: "settings-usage",
         title: "Usage",
-        body: "Credits you've used and got back are listed on the Credits tab. See credits takes you there, and so does the next step.",
+        body: "See credits opens your workspace balance. Activity shows the credits held or charged for each generation.",
       },
     ]),
     ...on("/settings/credits", [
@@ -353,7 +353,7 @@ const settings: Tour = {
         id: "ledger",
         target: "settings-ledger",
         title: "Credit history",
-        body: "Every change to your balance, newest first. Load more at the bottom shows older entries.",
+        body: "In demo mode, this lists credit transactions, newest first. Select a generation transaction to see the job. In live workspaces, use Activity to see per-job credit information.",
         bullets: [
           "The type of change, green when credits came in",
           "What it was for: Generation, or the reason given",
@@ -383,16 +383,16 @@ const settings: Tour = {
         body: "The credits pill in the top bar shows the same balance wherever you are. Hover over it or click it for this card: Available, Reserved, a short note and your Recent activity. See all credit activity brings you back here.",
       },
     ]),
-    ...on("/settings/jobs", [
+    ...on("/settings/activity", [
       {
         id: "jobs",
         target: "settings-jobs",
-        title: "Your jobs",
+        title: "Generation activity",
         body: "Every generation in this workspace, newest first. Load more shows older ones. Each row shows:",
         bullets: [
           "Status, with a spinner while it runs",
           "The service, such as Speech or Music, and its script",
-          "Credits: held while running, then charged or Returned",
+          "Credits held while running and the charge when recorded",
           "When it started; hover for the full date and time",
         ],
       },

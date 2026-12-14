@@ -1088,6 +1088,8 @@ Keep separate from implementation checklist. Use real PostgreSQL for concurrency
 | 2026-12-13 | PR #13 deployed to production | Applied `0025_sfx_music` and verified all 26 migration hashes. `FilmAssets-prod` reached `UPDATE_COMPLETE` at 14:34:53 UTC. API health and public `/speak` returned 200. Both queue mappings were enabled | Paid Sound Effects and Music admissions are off | Follow the [OpenRouter activation procedure](infra/README.md#turn-on-sound-effects-and-music) for a separately authorized launch |
 | 2026-12-13 | Production Sound Effects and Music enabled | Verified the production OpenRouter SecureString metadata, launch pricing and the USD 30 monthly app budget. Both admission flags read `true`, public `/sfx` and `/music` returned 200, and the provider failure alarm read `OK` | Paid generation and settlement smoke pending | Run the funded smoke under separate authorization |
 
+| 2026-12-14 | Settings Activity and Credit history | Renamed the Jobs tab to Activity, kept existing Jobs links working, and updated the guided tours. Credit history stays under Credits and links demo transactions to job details. Frontend build, lint, 16 test files and local browser smoke passed | Live transaction history requires the customer ledger API and remains unavailable | Check the new tabs on the next frontend release |
+
 After each session, add a row with commit/files, actual command outputs or test counts, incomplete items and next step. Do not claim deployment or test success without evidence. Keep this document aligned with actual repository as decisions evolve; use ADRs for major changes.
 
 ## 21. Reference material and verification

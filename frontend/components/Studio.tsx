@@ -65,7 +65,7 @@ const TITLES: Record<string, string> = {
 const SETTINGS_TABS: Record<string, string> = {
   account: "Account",
   credits: "Credits",
-  jobs: "Jobs",
+  activity: "Activity",
   help: "Help & tours",
 };
 const SERVICE_OF: Record<string, string> = {
@@ -80,6 +80,7 @@ function parsePath(pathname: string) {
   let page = parts[0] || "speak";
   let tab = parts[1] || "";
   if (!TITLES[page]) page = "speak";
+  if (page === "settings" && tab === "jobs") tab = "activity";
   if (page === "settings" && !SETTINGS_TABS[tab]) tab = "account";
   return { page, tab };
 }

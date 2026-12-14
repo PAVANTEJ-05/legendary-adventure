@@ -128,13 +128,13 @@ test("page tours: a route on every step and on the tour, 6 to 9 steps (services 
     for (const step of getTour(id)!.steps) assert.equal(step.route, `/${id}`);
 });
 
-test("settings tour: Account, then Credits, then Jobs, ending on Help", () => {
+test("settings tour: Account, then Credits, then Activity, ending on Help", () => {
   const routes = getTour("settings")!.steps.map((s) => s.route);
   const order = [...new Set(routes)];
   assert.deepEqual(order, [
     "/settings/account",
     "/settings/credits",
-    "/settings/jobs",
+    "/settings/activity",
     "/settings/help",
   ]);
   assert.equal(routes.at(-1), "/settings/help");
@@ -149,7 +149,15 @@ test("getTour finds a tour by id and nothing for an unknown id", () => {
 test("pageTourId: each page has its tour; every Settings tab has the Settings tour", () => {
   for (const id of PAGE_TOURS.filter((p) => p !== "settings"))
     assert.equal(pageTourId(id, ""), id);
-  for (const tab of ["", "account", "credits", "jobs", "help", "other"])
+  for (const tab of [
+    "",
+    "account",
+    "credits",
+    "activity",
+    "jobs",
+    "help",
+    "other",
+  ])
     assert.equal(pageTourId("settings", tab), "settings");
   assert.equal(pageTourId("", ""), "speak"); // "/" shows Speak
   assert.equal(pageTourId("admin", ""), undefined);
