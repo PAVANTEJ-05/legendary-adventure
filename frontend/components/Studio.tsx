@@ -2,7 +2,8 @@
 
 // The app shell: sign-in, organization, routing and page wiring.
 // Boot: authenticate -> GET /v1/me -> pick org -> load catalog, balance and projects -> show the pages.
-// Routes: services (/speak, /design, /sfx, /music), library (/voices, /clips), /settings/{account,credits,jobs}.
+// Routes: services (/speak, /design, /sfx, /music), library (/voices, /clips), /settings/{account,credits,jobs,help}.
+// Elements a guided tour points at carry data-tour="name" (lib/tour.ts); the overlay and the Help menu live in components/tour.
 // Every page stays mounted and is hidden when it is not the current route, so it keeps its state.
 
 import Link from "next/link";
@@ -43,6 +44,8 @@ import SystemDialogs from "./SystemDialogs";
 import CreditsBadge from "./CreditsBadge";
 import NotificationsBell from "./NotificationsBell";
 import VoicePicker from "./VoicePicker";
+import HelpMenu from "./tour/HelpMenu";
+import TourOverlay from "./tour/TourOverlay";
 import SpeakPage from "./pages/SpeakPage";
 import DesignPage from "./pages/DesignPage";
 import AudioPage from "./pages/AudioPage";
@@ -63,6 +66,7 @@ const SETTINGS_TABS: Record<string, string> = {
   account: "Account",
   credits: "Credits",
   jobs: "Jobs",
+  help: "Help & tours",
 };
 const SERVICE_OF: Record<string, string> = {
   speak: "tts",
@@ -362,6 +366,7 @@ export default function Studio() {
     <Link
       href={href}
       data-route={route}
+      data-tour={`rail-${route}`}
       aria-label={label}
       aria-current={route === page ? "page" : undefined}
     >
@@ -410,6 +415,7 @@ export default function Studio() {
                 className="nav-group"
                 role="group"
                 aria-labelledby="nav-services"
+                data-tour="rail-services"
               >
                 <h2 className="nav-heading" id="nav-services">
                   Services
@@ -429,6 +435,7 @@ export default function Studio() {
                 className="nav-group"
                 role="group"
                 aria-labelledby="nav-library"
+                data-tour="rail-library"
               >
                 <h2 className="nav-heading" id="nav-library">
                   Asset library
@@ -451,7 +458,11 @@ export default function Studio() {
             </nav>
 
             <div className="rail-foot">
-              <label className="org-switch" hidden={orgs.length < 2}>
+              <label
+                className="org-switch"
+                data-tour="org-switch"
+                hidden={orgs.length < 2}
+              >
                 <span className="sr-only">Workspace</span>
                 <select
                   className="select"
@@ -470,6 +481,7 @@ export default function Studio() {
                 className="account-link"
                 href="/settings/account"
                 data-route="settings"
+                data-tour="rail-settings"
                 aria-label="Settings"
                 aria-current={page === "settings" ? "page" : undefined}
               >
@@ -493,8 +505,13 @@ export default function Studio() {
 
           <main className="main" id="main" tabIndex={-1}>
             <div className="topbar">
-              <NotificationsBell />
-              <CreditsBadge />
+              <HelpMenu page={page} tab={tab} />
+              <div className="topbar-slot" data-tour="topbar-bell">
+                <NotificationsBell />
+              </div>
+              <div className="topbar-slot" data-tour="topbar-credits">
+                <CreditsBadge />
+              </div>
             </div>
 
             <SpeakPage active={visible("speak")} />
@@ -541,6 +558,7 @@ export default function Studio() {
       ) : null}
 
       {started ? <VoicePicker /> : null}
+      {started ? <TourOverlay /> : null}
       <SystemDialogs />
       <Toasts />
     </>

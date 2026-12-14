@@ -327,6 +327,7 @@ export default function Player({
         ref={btnRef}
         type="button"
         className="play"
+        data-tour="player-play"
         aria-label={`${state === "playing" ? "Pause" : "Play"} ${label}`}
       >
         {state === "loading" ? (
@@ -338,6 +339,7 @@ export default function Player({
       <canvas
         ref={canvasRef}
         className="wave"
+        data-tour="player-wave"
         tabIndex={size === "mini" ? undefined : 0}
         role="slider"
         aria-label={`Seek ${label}`}
@@ -345,7 +347,7 @@ export default function Player({
         aria-valuemax={0}
         aria-valuenow={0}
       />
-      <span ref={timeRef} className="time">
+      <span ref={timeRef} className="time" data-tour="player-time">
         0:00
       </span>
     </div>

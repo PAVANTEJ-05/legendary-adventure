@@ -26,7 +26,7 @@ export default function TakeCard({
   const file = `adcuesta-take-${t.id.slice(0, 8)}`;
   const noDetails = !SUPPORTS.jobDetails;
   return (
-    <article className={`take ${fresh ? "fresh" : ""}`}>
+    <article className={`take ${fresh ? "fresh" : ""}`} data-tour="take">
       <div className="take-meta">
         <span className={`pill ${isDialogue ? "designed" : "kind-tts"}`}>
           {isDialogue ? "Dialogue" : "Voice"}
@@ -66,6 +66,7 @@ export default function TakeCard({
           type="button"
           className={cx("btn btn-sm btn-quiet", noDetails && "unavailable")}
           title="Load this script back into the editor"
+          data-tour="take-reuse"
           disabled={noDetails}
           {...fade(noDetails)}
           onClick={() => onReuse(t.job_id)}
@@ -78,6 +79,7 @@ export default function TakeCard({
             type="button"
             className="btn btn-sm btn-quiet"
             title="Download WAV"
+            data-tour="take-wav"
             onClick={() => downloadAsset(t.id, `${file}.wav`)}
           >
             <Icon name="download" />

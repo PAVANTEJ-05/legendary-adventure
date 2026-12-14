@@ -1,0 +1,261 @@
+// The Speak page tour (lib/tour-content.ts lists every tour). It walks the editor (the blocks, adding and pasting
+// them, then a block's menus), then the Generate speech button in detail (its badge, its price, when it waits, what happens to your credits and the
+// job), then a take card part by part. The copy follows SpeakPage, components/speak/*, Player and lib/audio.ts.
+
+import type { Tour } from "../tour";
+import { on } from "./shared";
+
+export const speak: Tour = {
+  id: "speak",
+  title: "Speak",
+  summary:
+    "Write speech blocks, pick voices, see how the price and Reserved credits work, and use your takes.",
+  route: "/speak",
+  sections: [
+    { title: "Write your script", step: "project" },
+    { title: "Voice, style and expressions", step: "voice" },
+    { title: "Price and Generate", step: "counter" },
+    { title: "Credits and progress", step: "credit-flow" },
+    { title: "Your takes", step: "takes" },
+  ],
+  steps: on("/speak", [
+    {
+      id: "project",
+      target: "speak-project",
+      title: "Choose where it's saved",
+      body: "Save to picks the project your takes go into, or No project. New project… makes one and selects it.\n\nThe Takes list shows the takes of the project chosen here.",
+    },
+    {
+      id: "blocks",
+      target: "speak-blocks",
+      title: "Write in speech blocks",
+      body: "Each block is one turn of speech. Type what the voice should say.\n\nOne speaker gives single-voice speech; two or more speakers make a conversation.",
+    },
+    {
+      id: "text",
+      target: "speak-text",
+      title: "Type the words",
+      body: "Click into a block and type what is said. Line breaks are fine.\n\nType < to open the expression list right where you are. Keep typing to filter it, press Enter or Tab to add the first match, or ↓ to choose another.",
+    },
+    {
+      id: "add-block",
+      target: "speak-add-block",
+      title: "Add speech block",
+      body: "Adds the next turn below and puts the cursor in it. With several speakers it goes to the next speaker in line; with one, to the same speaker.",
+      bullets: [
+        "Up to 200 blocks in a script",
+        "× on a block removes it (shown once there are two)",
+      ],
+    },
+    {
+      id: "import",
+      open: "speak-import",
+      target: "speak-import-box",
+      title: "Paste a script",
+      body: "The clipboard button opens this box, filled with your blocks so far. Paste a whole script, then Replace blocks turns it into speech blocks. Cancel closes it.",
+      bullets: [
+        "One line per turn, as Name: text",
+        "A line without a name joins the turn before it",
+        "Each new name becomes a speaker, up to 4",
+      ],
+    },
+    {
+      id: "voice",
+      open: "speak-voice",
+      target: "speak-menu-speaker",
+      title: "The speaker menu",
+      body: "The first chip on a block opens this menu: who reads the block, and with which voice.",
+      bullets: [
+        "Name · voice: pick which speaker reads this block",
+        "Change voice of …: give that speaker another voice",
+        "New speaker…: add a speaker for a conversation (up to 4)",
+      ],
+    },
+    {
+      id: "style",
+      open: "speak-style",
+      target: "speak-menu-style",
+      title: "The Style menu",
+      body: "Style tells the voice how to read this block. The one you pick shows on the chip.",
+      bullets: [
+        "No style: the voice reads in its natural way",
+        "Warm and friendly: relaxed and smiling",
+        "Excited and upbeat: lively, for promos and good news",
+        "Calm and soothing: slow and gentle",
+      ],
+    },
+    {
+      id: "style-more",
+      open: "speak-style",
+      target: "speak-menu-style",
+      title: "More styles, or your own",
+      body: "Or describe it… at the bottom takes your own words, such as tired but hopeful, up to 300 characters. Press Enter to use it.",
+      bullets: [
+        "Whispered, intimate: soft and close, like a secret",
+        "Confident newsreader: clear, steady and sure",
+        "Dry and sarcastic: flat, with an ironic edge",
+        "Slow and dramatic: weighty pauses, for trailers",
+      ],
+    },
+    {
+      id: "tokens",
+      open: "speak-tokens",
+      target: "speak-menu-tags",
+      title: "The + Expression menu",
+      body: "Inserts a sound or pause at the cursor, shown as a pill in the text. The voice performs it instead of reading it out.",
+      bullets: [
+        "short pause: a beat of silence",
+        "laugh, sigh, gasp: quick reactions",
+        "breath, cough: natural sounds between words",
+        "Shortcut: type < in the text",
+      ],
+    },
+    {
+      id: "counter",
+      target: "speak-counter",
+      title: "Length and price so far",
+      body: "A moment after you stop typing, this line shows the estimate for the whole script, such as About 12 s, 3 credits, 2 speakers: the length, the credits and, for a conversation, how many speakers.",
+      bullets: [
+        "Working out the price…: the estimate is on its way",
+        "Limit: 20,000 characters across all blocks",
+        "Over it, in amber: 20,512 / 20,000 characters. Shorten the script.",
+      ],
+    },
+    {
+      id: "model",
+      target: "speak-model",
+      title: "Choose a model",
+      body: "Each option shows a model and its rate, such as Standard · 5 credits / min: credits per minute of finished audio. Hover an option for a short summary.\n\nThe price and the limits follow the model you choose.",
+    },
+    {
+      id: "generate",
+      target: "speak-submit",
+      figure: "generate-button",
+      title: "The Generate speech button",
+      body: "The label says what the button is doing. The coin badge is the price in credits for the script as it is now. It appears once the estimate is in and follows your edits.",
+      bullets: [
+        "Generate speech: ready to start",
+        "Starting…, Queued…, then Generating… 12 s while it runs",
+        "Coin badge: about how many credits this take costs",
+        "Shortcut: Ctrl + Enter (⌘ + Enter on a Mac) in the editor",
+      ],
+    },
+    {
+      id: "price",
+      target: "speak-cost",
+      title: "How the price is worked out",
+      body: "The server estimates how long your script will take to say, prices that at the model's rate per minute, and rounds up to whole credits. 55 s at 5 credits / min is 4.6, so 5.\n\nYou pay for the audio actually made, so the final charge can be lower, never higher.",
+    },
+    {
+      id: "disabled",
+      target: "speak-submit",
+      title: "When Generate waits",
+      body: "The button greys out and a note above it says why, such as A generation is running in this workspace. You can start another when it finishes.",
+      bullets: [
+        "A speech take is already being made in this workspace",
+        "Not enough credits: less than the price, 0, or below zero",
+        "3 generations are already running in this workspace",
+        "No model to use: Models not available yet",
+      ],
+    },
+    {
+      id: "messages",
+      target: "speak-submit",
+      title: "If it can't start",
+      body: "Pressing it checks the script and your credits first. If something is wrong, a red message above the button says what, and nothing is held.",
+      bullets: [
+        "Write something for the voice to say.",
+        "The script is longer than 20,000 characters.",
+        "Not enough credits. You need 5, you have 2.",
+        "The price changed: a box asks you to confirm the new price",
+      ],
+    },
+    {
+      id: "credit-flow",
+      target: "speak-submit",
+      figure: "credit-flow",
+      title: "Reserved: what happens to credits",
+      body: "Pressing Generate speech moves the price from Available to Reserved at once, so the job can't run short.\n\nWhen the take is ready you're charged for the audio actually made, never more than was held, and the rest goes back to Available. If it fails, all of it goes back.",
+    },
+    {
+      id: "reserved",
+      open: "credits-pill",
+      target: "credits-card-held",
+      placement: "left",
+      title: "Where Reserved shows",
+      body: "While a take is being made, its credits show here as Reserved and Available drops by the same amount. When it finishes, they leave Reserved.\n\nHover over or click the credits pill in the top bar to see this card any time.",
+    },
+    {
+      id: "lifecycle",
+      target: "speak-submit",
+      figure: "job-lifecycle",
+      title: "While it's being made",
+      body: "The button counts the seconds and you can keep working. Settings → Jobs lists every job in this workspace.",
+      bullets: [
+        "Queued: waiting to start; its credits are held",
+        "Generating: being made now",
+        "Checking: being confirmed; credits held up to 15 min",
+        "Done: it plays in Takes. Failed: a red note, credits back",
+      ],
+    },
+    {
+      id: "takes",
+      target: "speak-takes",
+      title: "Your takes",
+      body: "Your latest speech, newest first: from the project chosen under Save to, or Latest from every project with No project.\n\nA new take lands at the top and starts playing, and Speech generated. pops up.",
+    },
+    {
+      id: "take",
+      target: "take",
+      title: "A take",
+      body: "Each take shows what it is at a glance:",
+      bullets: [
+        "Voice or Dialogue: one speaker, or a conversation",
+        "The voice, or each speaker and their voice",
+        "When it was made; hover for the exact date and time",
+        "Its title and the start of its script",
+      ],
+    },
+    {
+      id: "play",
+      target: "player-play",
+      title: "Play and pause",
+      body: "Plays the take; press again to pause. The audio loads on the first press.\n\nOnly one clip plays at a time: starting another pauses this one.",
+    },
+    {
+      id: "wave",
+      target: "player-wave",
+      title: "Jump around in it",
+      body: "Click or drag on the waveform to jump to that point; the part already played turns orange. The time beside it shows where you are and the full length.\n\nWith the waveform focused, ← and → move 2 s, Home goes back to the start, and Space plays or pauses.",
+    },
+    {
+      id: "reuse",
+      target: "take-reuse",
+      title: "Reuse",
+      body: "Loads this take's script back into the editor: its blocks, speakers, voices, styles and model. It replaces what is in the editor now. Change what you like and generate a new take.",
+    },
+    {
+      id: "download",
+      target: "take-wav",
+      title: "Download WAV or MP3",
+      body: "WAV downloads the original file. MP3 makes a smaller copy in your browser first; the button reads Converting… meanwhile.\n\nThe length of the take is shown just before Reuse.",
+    },
+    {
+      id: "take-menu",
+      open: "clip-actions",
+      target: "clip-actions-menu",
+      title: "A take's … menu",
+      body: "Clip actions (…) on each take holds the rest. The take is also in Audio clips, where the same menu works.",
+      bullets: [
+        "Rename clip: give it a name you'll recognise",
+        "Move to recycle bin: restore it within 15 days",
+      ],
+    },
+    {
+      id: "all-clips",
+      target: "speak-takes-all",
+      title: "All clips",
+      body: "Opens Audio clips, with every clip you have made. With a project chosen under Save to, this reads Open project and shows that project's clips.",
+    },
+  ]),
+};

@@ -380,7 +380,11 @@ export default function ClipsPage({
         </div>
       </header>
       <div className="clips-layout">
-        <nav className="projects-nav" aria-label="Projects">
+        <nav
+          className="projects-nav"
+          aria-label="Projects"
+          data-tour="clips-projects"
+        >
           <div className="projects-nav-head">
             <h2 className="nav-heading">Projects</h2>
             {libraryEditable && (
@@ -432,7 +436,10 @@ export default function ClipsPage({
                 ),
               ),
             )}
-            <li className={`project-item ${recycle ? "is-current" : ""}`}>
+            <li
+              className={`project-item ${recycle ? "is-current" : ""}`}
+              data-tour="clips-recycle"
+            >
               <Link
                 href="/clips?view=recycle-bin"
                 aria-current={recycle ? "page" : undefined}
@@ -462,7 +469,7 @@ export default function ClipsPage({
             active && <RecycleBin />
           ) : (
             <>
-              <div className="clips-head">
+              <div className="clips-head" data-tour="clips-head">
                 <h2 className="clips-title" id="clips-title">
                   {project === "none"
                     ? "No project"
@@ -481,7 +488,7 @@ export default function ClipsPage({
                   ) : null}
                 </div>
               </div>
-              <div className="toolbar">
+              <div className="toolbar" data-tour="clips-search">
                 <label className="sr-only" htmlFor="clips-q">
                   Search clips
                 </label>
@@ -513,7 +520,11 @@ export default function ClipsPage({
                   Show voice samples
                 </label>
               </div>
-              <div className="clips-grid" id="clips-list">
+              <div
+                className="clips-grid"
+                id="clips-list"
+                data-tour="clips-list"
+              >
                 {list.kind === "error" ? (
                   <div className="panel empty-state">
                     <strong>Could not load clips</strong>

@@ -1,9 +1,11 @@
 "use client";
 
-// Settings: Account (read-only, from /v1/me), Credits (balance and ledger) and Jobs, plus the job details dialog.
+// Settings: Account (read-only, from /v1/me), Credits (balance and ledger), Jobs, and Help & tours (every guided
+// tour and the reset of tour progress), plus the job details dialog. Each tab opens with a line on what it is for.
+// Elements a guided tour points at carry data-tour="name" (lib/tour.ts).
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { api, errorText, fmtCredits } from "@/lib/api";
 import {
   AUDIO_PAGES,
@@ -25,9 +27,29 @@ import {
 import { getModels } from "@/lib/catalog";
 import { fmtSeconds, fullTime, initials, relTime } from "@/lib/format";
 import { STATUS_LABELS } from "@/lib/jobs";
+import {
+  JOB_STATUS_HELP,
+  LEDGER_HELP,
+  TOUR_KEYS,
+  tourAction,
+  tourChapters,
+  tourDone,
+  tourLength,
+} from "@/lib/help";
 import { getMe, getOrg, orgPath } from "@/lib/org";
 import { projectName } from "@/lib/projects";
+import { toast } from "@/lib/toast";
+import {
+  EMPTY_TOUR_STATE,
+  WELCOME_TOUR,
+  browserStore,
+  readTourState,
+  startTour,
+  writeTourState,
+} from "@/lib/tour";
+import { TOURS } from "@/lib/tour-content";
 import { describeVoices } from "@/lib/voices";
+import { HelpGlyph } from "../tour/HelpMenu";
 import { Dialog, FadedText, cx, fade } from "../ui";
 
 const SERVICE_LABELS: Record<string, string> = {
@@ -100,6 +122,10 @@ export default function SettingsPage({
     error: null,
   });
   const detailReq = useRef(0);
+
+  // Help & tours tab: the list follows the saved tour progress.
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  useOn("tours-changed", rerender);
 
   // ---------------------------------------------------------------------------
   // Credits
@@ -227,6 +253,22 @@ export default function SettingsPage({
     </Link>
   );
   const b = summary?.b;
+  const userId = me?.user?.id || "";
+  const tourState = readTourState(browserStore(), userId);
+
+  function resetTours() {
+    writeTourState(browserStore(), userId, {
+      ...EMPTY_TOUR_STATE,
+      seen: [],
+    });
+    toast(
+      "Tour progress reset. The welcome tour will show next time you open the app.",
+      {
+        timeout: 6000,
+        action: { label: "Start now", onClick: () => startTour(WELCOME_TOUR) },
+      },
+    );
+  }
 
   return (
     <>
@@ -239,14 +281,32 @@ export default function SettingsPage({
         <header className="page-head">
           <div>
             <h1>Settings</h1>
-            <p>Your account, credits, and the generations in this workspace.</p>
+            <p>
+              Your account, credits, the generations in this workspace, and
+              guided tours of the studio.
+            </p>
           </div>
         </header>
 
-        <div className="tabs" role="tablist" aria-label="Settings sections">
+        <div
+          className="tabs"
+          role="tablist"
+          aria-label="Settings sections"
+          data-tour="settings-tabs"
+        >
           {tabLink("account", "Account", "user")}
           {tabLink("credits", "Credits", "coin")}
           {tabLink("jobs", "Jobs", "jobs")}
+          <Link
+            role="tab"
+            id="tab-help"
+            href="/settings/help"
+            data-tab="help"
+            aria-selected={tab === "help"}
+          >
+            <HelpGlyph />
+            Help &amp; tours
+          </Link>
         </div>
 
         <section
@@ -255,15 +315,20 @@ export default function SettingsPage({
           data-tab="account"
           role="tabpanel"
           aria-labelledby="tab-account"
+          data-tour="settings-account"
           hidden={tab !== "account"}
         >
+          <p className="section-intro">
+            Who you&apos;re signed in as and which workspace you&apos;re in.
+            Come here to check your role or sign out.
+          </p>
           <div className="account-grid">
             <div className="panel panel-pad">
               <h2 className="section-title">Account</h2>
               <p className="hint">
                 From your sign-in. Contact your administrator to change it.
               </p>
-              <div className="profile-row">
+              <div className="profile-row" data-tour="settings-profile">
                 <span
                   className="avatar-initials lg"
                   id="account-initials"
@@ -271,7 +336,11 @@ export default function SettingsPage({
                 >
                   {initials(me?.user.email)}
                 </span>
-                <dl className="usage grow" id="account-details">
+                <dl
+                  className="usage grow"
+                  id="account-details"
+                  data-tour="settings-account-details"
+                >
                   {me?.user.email ? (
                     accountRow("Email", me.user.email)
                   ) : (
@@ -293,6 +362,7 @@ export default function SettingsPage({
                   type="button"
                   className="btn"
                   id="sign-out"
+                  data-tour="settings-sign-out"
                   onClick={() => signOut()}
                 >
                   Sign out
@@ -300,7 +370,7 @@ export default function SettingsPage({
               </div>
             </div>
             <div className="account-side">
-              <div className="panel panel-pad">
+              <div className="panel panel-pad" data-tour="settings-usage">
                 <h2 className="section-title">Usage</h2>
                 <p className="hint">
                   Credits used and returned are listed on the Credits tab.
@@ -326,16 +396,23 @@ export default function SettingsPage({
           <header className="page-head sub-head">
             <div>
               <h2 className="section-title">Credits</h2>
-              <p>
-                Credits held while a generation runs are charged for the audio
-                made. The rest comes back.
+              <p className="section-intro">
+                Credits pay for everything you generate in this workspace.
+                Available is what you can spend now. Reserved is held for
+                generations still running: you&apos;re charged only for the
+                audio made, and the rest comes back. The history below lists
+                every charge, refund and top-up.
               </p>
             </div>
           </header>
-          <dl className="panel stat-strip" id="credits-summary">
+          <dl
+            className="panel stat-strip"
+            id="credits-summary"
+            data-tour="settings-credits-summary"
+          >
             {summary ? (
               <>
-                <div>
+                <div data-tour="settings-credits-available">
                   <dt>Available</dt>
                   <dd
                     className={balanceNegative(b?.available) ? "negative" : ""}
@@ -343,7 +420,7 @@ export default function SettingsPage({
                     {b ? fmtCredits(b.available) : "–"}
                   </dd>
                 </div>
-                <div>
+                <div data-tour="settings-credits-reserved">
                   <dt>Reserved</dt>
                   <dd>{b ? fmtCredits(b.reserved) : "–"}</dd>
                 </div>
@@ -353,18 +430,24 @@ export default function SettingsPage({
           <p
             className="form-note"
             id="credits-empty"
+            data-tour="settings-credits-notes"
             hidden={!(b && !Number(b.available) && !Number(b.reserved))}
           >
             {summary ? NO_CREDITS : ""}
           </p>
           {summary && balanceNotes(b).length ? (
-            <div className="form-note" id="credits-notes" role="status">
+            <div
+              className="form-note"
+              id="credits-notes"
+              role="status"
+              data-tour="settings-credits-notes"
+            >
               {balanceNotes(b).map((text) => (
                 <p key={text}>{text}</p>
               ))}
             </div>
           ) : null}
-          <div className="panel" id="ledger-rows">
+          <div className="panel" id="ledger-rows" data-tour="settings-ledger">
             {ledger.map((x, i) => {
               if (x.kind === "unsupported")
                 return (
@@ -427,6 +510,19 @@ export default function SettingsPage({
               Load more
             </button>
           </div>
+          <details className="help-glossary" data-tour="settings-ledger-help">
+            <summary>What the history entries mean</summary>
+            <dl>
+              {Object.entries(LEDGER_LABELS).map(([kind, label]) =>
+                LEDGER_HELP[kind] ? (
+                  <div key={kind}>
+                    <dt>{label}</dt>
+                    <dd>{LEDGER_HELP[kind]}</dd>
+                  </div>
+                ) : null,
+              )}
+            </dl>
+          </details>
         </section>
 
         <section
@@ -440,13 +536,14 @@ export default function SettingsPage({
           <header className="page-head sub-head">
             <div>
               <h2 className="section-title">Jobs</h2>
-              <p>
-                Generations in this workspace, newest first. Open one to see its
-                script and credits.
+              <p className="section-intro">
+                Every generation started in this workspace, newest first, with
+                its status. Open one to see what it cost, the script and
+                settings it used, and why it failed if it did.
               </p>
             </div>
           </header>
-          <div className="panel" id="jobs-list">
+          <div className="panel" id="jobs-list" data-tour="settings-jobs">
             {jobs.kind === "error" ? (
               <p className="hint" style={{ padding: "16px" }}>
                 {`Could not load jobs: ${jobs.text}`}
@@ -475,6 +572,139 @@ export default function SettingsPage({
             >
               Load more
             </button>
+          </div>
+          <details className="help-glossary" data-tour="settings-job-statuses">
+            <summary>What the statuses mean</summary>
+            <dl>
+              {Object.entries(STATUS_LABELS).map(([status, label]) =>
+                JOB_STATUS_HELP[status] ? (
+                  <div key={status}>
+                    <dt>{label}</dt>
+                    <dd>{JOB_STATUS_HELP[status]}</dd>
+                  </div>
+                ) : null,
+              )}
+            </dl>
+          </details>
+        </section>
+
+        <section
+          className="settings-panel"
+          id="settings-help"
+          data-tab="help"
+          data-tour="settings-help"
+          role="tabpanel"
+          aria-labelledby="tab-help"
+          hidden={tab !== "help"}
+        >
+          <header className="page-head sub-head">
+            <div>
+              <h2 className="section-title">Help &amp; tours</h2>
+              <p className="section-intro">
+                New here or need a refresher? Each tour walks you through one
+                part of the studio, pointing at the real controls. They only
+                show you around: nothing is generated and no credits are used.
+              </p>
+            </div>
+          </header>
+          <ul className="guide-cards" data-tour="settings-guides">
+            {TOURS.map((t) => {
+              const done = tourDone(tourState, t.id);
+              const action = tourAction(tourState, t.id);
+              const chapters = tourChapters(t);
+              return (
+                <li key={t.id} className="panel guide-card">
+                  <div className="guide-card-body">
+                    <h3 className="guide-card-title">
+                      {t.title}
+                      {done ? (
+                        <span className="pill ok guide-card-done">
+                          <svg aria-hidden="true">
+                            <use href="#i-check" />
+                          </svg>
+                          Completed
+                        </span>
+                      ) : null}
+                    </h3>
+                    <p className="guide-card-summary">{t.summary}</p>
+                    <p className="guide-card-meta">{tourLength(t)}</p>
+                    {chapters.length ? (
+                      <div className="guide-card-jump">
+                        <span className="help-jump-label" aria-hidden="true">
+                          Jump to
+                        </span>
+                        <ul
+                          className="help-chapters"
+                          aria-label={`Jump into the ${t.title} tour`}
+                        >
+                          {chapters.map((c) => (
+                            <li key={c.index}>
+                              <button
+                                type="button"
+                                className="help-chip"
+                                onClick={() => startTour(t.id, c.index)}
+                              >
+                                {c.title}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </div>
+                  <button
+                    type="button"
+                    className={cx("btn btn-sm", !done && "btn-primary")}
+                    aria-label={`${action} ${t.title}`}
+                    onClick={() => startTour(t.id)}
+                  >
+                    {action}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="help-foot">
+            <div
+              className="panel panel-pad help-keys"
+              data-tour="settings-tour-keys"
+            >
+              <h3 className="guide-card-title">Keyboard</h3>
+              <dl>
+                {TOUR_KEYS.map((k) => (
+                  <div key={k.text}>
+                    <dt>
+                      {k.keys.map((key, i) => (
+                        <span key={key}>
+                          {i ? " + " : null}
+                          <kbd>{key}</kbd>
+                        </span>
+                      ))}
+                    </dt>
+                    <dd>{k.text}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+            <div
+              className="panel panel-pad help-reset"
+              data-tour="settings-tour-reset"
+            >
+              <h3 className="guide-card-title">Start over</h3>
+              <p className="hint">
+                Clears which tours you&apos;ve finished on this browser, so the
+                welcome tour shows again next time you open the app.
+              </p>
+              <button
+                type="button"
+                className="btn btn-quiet btn-sm"
+                id="tours-reset"
+                disabled={!userId}
+                onClick={resetTours}
+              >
+                Reset tour progress
+              </button>
+            </div>
           </div>
         </section>
       </section>
