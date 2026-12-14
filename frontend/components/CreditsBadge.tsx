@@ -1,9 +1,10 @@
 "use client";
 
 // The credit pill in the top bar and its hover card: balance, held credits and the last few ledger entries.
-// The card opens on hover and on keyboard focus. A balance below zero is marked on the pill. Extra-length charges
-// (last_overage) and why the balance is below zero are notifications (the bell next to it, lib/notifications.ts);
-// the card only points at them while some are unread.
+// The card opens on hover and on keyboard focus, and while a tour step points into it (the tour sets
+// data-tour-open on the pill; the rule is in app/help.css). A balance below zero is marked on the pill.
+// Extra-length charges (last_overage) and why the balance is below zero are notifications (the bell next to it,
+// lib/notifications.ts); the card only points at them while some are unread.
 
 import Link from "next/link";
 import { useReducer } from "react";
@@ -31,6 +32,7 @@ export default function CreditsBadge() {
     <div
       className={cx("credits", hasHeld && "holding", negative && "negative")}
       id="credits"
+      data-tour="credits-pill"
       onMouseEnter={refresh}
     >
       <button
@@ -48,18 +50,25 @@ export default function CreditsBadge() {
         </span>
         <span className="credits-unit">credits</span>
       </button>
-      <div className="credits-card" id="credits-card" role="tooltip">
-        <div className="cc-row cc-balance">
+      <div
+        className="credits-card"
+        id="credits-card"
+        role="tooltip"
+        data-tour="credits-card"
+      >
+        <div className="cc-row cc-balance" data-tour="credits-card-balance">
           <span>Available</span>
           <strong className={negative ? "negative" : ""}>
             {balance ? fmtCredits(available) : "–"}
           </strong>
         </div>
-        <div className="cc-row">
+        <div className="cc-row" data-tour="credits-card-held">
           <span>Reserved</span>
           <strong className={hasHeld ? "held" : ""}>{fmtCredits(held)}</strong>
         </div>
-        <p className="cc-note">{creditsCardNote(balance)}</p>
+        <p className="cc-note" data-tour="credits-card-note">
+          {creditsCardNote(balance)}
+        </p>
         {pointer ? (
           <p className="cc-pointer" id="credits-pointer">
             <button
@@ -71,48 +80,52 @@ export default function CreditsBadge() {
             </button>
           </p>
         ) : null}
-        {SUPPORTS.creditHistory ? (
-          <h3 className="cc-title">Recent activity</h3>
-        ) : (
-          <FadedText text="Recent activity" as="h3" className="cc-title" />
-        )}
-        {SUPPORTS.creditHistory ? (
-          recent.length ? (
-            <ul className="tx-list">
-              {recent.map((e: any, i: number) => (
-                <li key={e.id ?? i} className="tx">
-                  <span className="tx-label">
-                    {LEDGER_LABELS[e.kind] || e.kind}
-                    <time
-                      dateTime={e.created_at}
-                      title={fullTime(e.created_at)}
-                    >
-                      {relTime(e.created_at)}
-                    </time>
-                  </span>
-                  <span
-                    className={`tx-amount ${Number(e.available_delta) > 0 ? "in" : "out"}`}
-                  >
-                    {deltaText(e)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+        <div className="cc-activity" data-tour="credits-card-activity">
+          {SUPPORTS.creditHistory ? (
+            <h3 className="cc-title">Recent activity</h3>
           ) : (
-            <p className="cc-note">No activity yet.</p>
-          )
-        ) : (
-          <FadedText
-            text="Credit history is not available yet."
-            as="p"
-            className="cc-note"
-          />
-        )}
-        <p>
-          <Link href="/settings/credits">
-            {SUPPORTS.creditHistory ? "See all credit activity" : "See credits"}
-          </Link>
-        </p>
+            <FadedText text="Recent activity" as="h3" className="cc-title" />
+          )}
+          {SUPPORTS.creditHistory ? (
+            recent.length ? (
+              <ul className="tx-list">
+                {recent.map((e: any, i: number) => (
+                  <li key={e.id ?? i} className="tx">
+                    <span className="tx-label">
+                      {LEDGER_LABELS[e.kind] || e.kind}
+                      <time
+                        dateTime={e.created_at}
+                        title={fullTime(e.created_at)}
+                      >
+                        {relTime(e.created_at)}
+                      </time>
+                    </span>
+                    <span
+                      className={`tx-amount ${Number(e.available_delta) > 0 ? "in" : "out"}`}
+                    >
+                      {deltaText(e)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="cc-note">No activity yet.</p>
+            )
+          ) : (
+            <FadedText
+              text="Credit history is not available yet."
+              as="p"
+              className="cc-note"
+            />
+          )}
+          <p>
+            <Link href="/settings/credits">
+              {SUPPORTS.creditHistory
+                ? "See all credit activity"
+                : "See credits"}
+            </Link>
+          </p>
+        </div>
       </div>
     </div>
   );

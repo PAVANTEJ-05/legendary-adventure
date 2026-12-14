@@ -487,11 +487,11 @@ export default function AudioPage({
       hidden={!active}
     >
       <header className="page-head">
-        <div>
+        <div data-tour={`${kind}-head`}>
           <h1>{page.title}</h1>
           <p>{copy.intro}</p>
         </div>
-        <div className="project-pick">
+        <div className="project-pick" data-tour={`${kind}-project`}>
           <label htmlFor={`${kind}-project`}>
             <Icon name="folder" />
             Save to
@@ -539,7 +539,7 @@ export default function AudioPage({
             }
           }}
         >
-          <div className="field">
+          <div className="field" data-tour={`${kind}-prompt`}>
             <label className="label" htmlFor={`${kind}-prompt`}>
               Describe it{" "}
               <span
@@ -548,6 +548,7 @@ export default function AudioPage({
                   len > 0 && outOfBounds && "counter warn",
                 )}
                 id={`${kind}-prompt-count`}
+                data-tour={`${kind}-prompt-count`}
               >{`${len.toLocaleString()} / ${max.toLocaleString()}`}</span>
             </label>
             <textarea
@@ -568,7 +569,7 @@ export default function AudioPage({
           </div>
 
           {limits ? (
-            <div className="field">
+            <div className="field" data-tour={`${kind}-length`}>
               <span className="label" id={`${kind}-length-label`}>
                 Length{" "}
                 <span className="aside" id={`${kind}-length-value`}>
@@ -580,6 +581,7 @@ export default function AudioPage({
                 role="group"
                 aria-labelledby={`${kind}-length-label`}
                 id={`${kind}-length-mode`}
+                data-tour={`${kind}-length-mode`}
               >
                 <button
                   type="button"
@@ -624,6 +626,7 @@ export default function AudioPage({
               <p
                 className={cx("hint", estimateFailed && "counter warn")}
                 id={`${kind}-estimate`}
+                data-tour={`${kind}-cost`}
                 aria-live="polite"
               >
                 <span className="cost-tag">{estimateText}</span>
@@ -672,6 +675,7 @@ export default function AudioPage({
               type="submit"
               className="btn btn-primary btn-lg"
               id={`${kind}-submit`}
+              data-tour={`${kind}-submit`}
               title="Ctrl + Enter"
               disabled={disabled}
             >
@@ -687,6 +691,7 @@ export default function AudioPage({
           <div
             className={cx("panel result", running && "designing")}
             id={`${kind}-result`}
+            data-tour={`${kind}-result`}
             aria-live="polite"
             aria-busy={running || result.kind === "loading" || undefined}
           >

@@ -14,6 +14,7 @@ export default function ClipActionsMenu({
   return (
     <Menu
       label="Clip actions"
+      tour="clip-actions"
       items={[
         ["Rename clip", () => renameClip(clip)],
         ["Move to recycle bin", () => trashClip(clip.id), "danger"],

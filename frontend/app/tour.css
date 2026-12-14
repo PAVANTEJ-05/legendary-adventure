@@ -1,0 +1,857 @@
+/* Tour overlay: spotlight and step card (components/tour/TourOverlay.tsx).
+   Sits above everything in the app (toasts are z-index 1000); native modal <dialog>s live in the top layer. */
+
+.tour-overlay {
+  --tour-scrim: rgba(42, 30, 52, 0.52);
+  --tour-ease: cubic-bezier(0.22, 0.8, 0.26, 1);
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  cursor: default;
+  animation: tour-fade 0.25s ease-out;
+}
+
+/* The spotlight: a rounded hole whose huge shadow is the dimmed screen. With no target it shrinks to nothing in
+   the middle, so the whole screen is dimmed. */
+.tour-hole {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  border-radius: 14px;
+  box-shadow: 0 0 0 9999px var(--tour-scrim);
+  outline: 2px solid color-mix(in srgb, var(--cue) 70%, transparent);
+  outline-offset: 0;
+  pointer-events: none;
+  transition:
+    top 0.35s var(--tour-ease),
+    left 0.35s var(--tour-ease),
+    width 0.35s var(--tour-ease),
+    height 0.35s var(--tour-ease),
+    border-radius 0.35s var(--tour-ease),
+    outline-color 0.2s;
+}
+.tour-hole--none {
+  border-radius: 0;
+  outline-color: transparent;
+}
+
+/* The step card. */
+.tour-card {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: min(360px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  padding: 16px 18px 14px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: min(var(--r-panel), 20px);
+  box-shadow: var(--shadow-pop);
+  outline: none;
+  transition:
+    top 0.35s var(--tour-ease),
+    left 0.35s var(--tour-ease),
+    opacity 0.2s ease;
+}
+/* When the card is taller than it may be (a figure and a long body on a phone sheet or a short screen), the body
+   scrolls and the title, figure, progress and buttons stay in view. A card with an arrow cannot scroll itself. */
+.tour-card {
+  display: flex;
+  flex-direction: column;
+}
+.tour-card > * {
+  flex: none;
+}
+.tour-card > .tour-body {
+  flex: 0 1 auto;
+  min-height: 48px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tour-card--pending {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tour-card--sheet {
+  top: auto !important;
+  left: 12px !important;
+  right: 12px;
+  bottom: 12px;
+  width: auto;
+  max-height: 60vh;
+  transition: opacity 0.2s ease;
+  animation: tour-sheet 0.3s var(--tour-ease);
+}
+.tour-card--nudge {
+  animation: tour-nudge 0.4s ease;
+}
+
+/* Arrow pointing from the card at the target. --tour-arrow is its offset along the edge facing the target. */
+.tour-arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  transform: rotate(45deg);
+}
+.tour-card[data-side="bottom"] .tour-arrow {
+  top: -7px;
+  left: calc(var(--tour-arrow, 50%) - 6px);
+  border-right: 0;
+  border-bottom: 0;
+}
+.tour-card[data-side="top"] .tour-arrow {
+  bottom: -7px;
+  left: calc(var(--tour-arrow, 50%) - 6px);
+  border-left: 0;
+  border-top: 0;
+}
+.tour-card[data-side="right"] .tour-arrow {
+  left: -7px;
+  top: calc(var(--tour-arrow, 50%) - 6px);
+  border-right: 0;
+  border-top: 0;
+}
+.tour-card[data-side="left"] .tour-arrow {
+  right: -7px;
+  top: calc(var(--tour-arrow, 50%) - 6px);
+  border-left: 0;
+  border-bottom: 0;
+}
+.tour-card:has(.tour-arrow) {
+  overflow: visible;
+}
+
+.tour-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -4px -8px 2px 0;
+}
+.tour-eyebrow {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--cue);
+}
+.tour-close {
+  color: var(--ink-3);
+  flex: none;
+}
+.tour-close svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tour-title {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.tour-body {
+  color: var(--ink-2);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.tour-body p {
+  margin: 0 0 8px;
+}
+.tour-bullets {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 5px;
+}
+.tour-bullets li {
+  position: relative;
+  padding-left: 16px;
+}
+.tour-bullets li::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 0.62em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cue);
+}
+
+.tour-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 12px;
+}
+.tour-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.tour-dots {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+.tour-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  transition:
+    width 0.25s var(--tour-ease),
+    background-color 0.25s;
+}
+.tour-dot.is-done {
+  background: var(--cue-glow, var(--cue));
+}
+.tour-dot.is-current {
+  width: 18px;
+  background: var(--cue);
+}
+.tour-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--cue-wash);
+  overflow: hidden;
+}
+.tour-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--cue);
+  transition: width 0.3s var(--tour-ease);
+}
+
+.tour-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.tour-nav {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.tour-skip {
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink-3);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition:
+    color 0.15s,
+    text-decoration-color 0.15s;
+}
+.tour-skip:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+.tour-skip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+  border-radius: 6px;
+}
+.tour-chev-next {
+  transform: rotate(-90deg);
+}
+.tour-chev-back {
+  transform: rotate(90deg);
+}
+
+/* Screen reader announcements ("Step 3 of 9: Title"). */
+.tour-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- Step illustrations (components/tour/TourFigure.tsx) ----------
+   Between the title and the body. The diagrams are SVG on a 320-wide viewBox and scale with the card; the button
+   is the app's own .btn markup. Base styles are the still picture (what reduced motion shows); the animations only
+   add a moving highlight and moving credits on a loop. */
+
+.tour-fig {
+  margin: 2px 0 10px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-2, var(--line));
+  border-radius: min(var(--r-control), 14px);
+  color: var(--ink);
+}
+.tf-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 120px;
+  overflow: visible;
+  font-family: var(--font-body);
+}
+.tf-svg text {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Lines and arrowheads */
+.tf-line {
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tf-line-ok {
+  stroke: var(--ok);
+}
+.tf-line-fail {
+  stroke: var(--rec);
+  stroke-dasharray: 3 3;
+  opacity: 0.75;
+}
+.tf-head {
+  fill: var(--ink-3);
+}
+.tf-head-ok {
+  fill: var(--ok);
+}
+
+/* credit-flow */
+.tf-box rect {
+  fill: var(--surface);
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.tf-res rect {
+  fill: var(--amber-wash);
+}
+.tf-box-label {
+  font-size: 9.5px;
+  font-weight: 500;
+  fill: var(--ink-3);
+  text-anchor: middle;
+}
+.tf-box-num {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  fill: var(--ink);
+  text-anchor: middle;
+}
+.tf-res .tf-box-num {
+  fill: var(--amber);
+}
+.tf-step {
+  font-size: 9px;
+  font-weight: 600;
+  fill: var(--cue);
+  text-anchor: middle;
+}
+.tf-ret rect {
+  fill: var(--ok-wash);
+}
+.tf-ret text {
+  font-size: 9.5px;
+  font-weight: 600;
+  fill: var(--ok);
+  text-anchor: middle;
+}
+.tf-fail rect {
+  fill: var(--rec-wash);
+}
+.tf-fail use {
+  fill: none;
+  stroke: var(--rec);
+}
+.tf-fail text {
+  font-size: 9.5px;
+  font-weight: 500;
+  fill: var(--ink-2);
+}
+.tf-fail-word {
+  font-weight: 600;
+  fill: var(--rec);
+}
+.tf-caption {
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  fill: var(--ink-3);
+}
+.tf-token {
+  opacity: 0;
+}
+.tf-token circle {
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+.tf-token text {
+  font-size: 9px;
+  font-weight: 700;
+  fill: #fff;
+  text-anchor: middle;
+}
+.tf-tok-hold circle {
+  fill: var(--amber);
+}
+.tf-tok-charge circle {
+  fill: var(--cue);
+}
+.tf-tok-return circle {
+  fill: var(--ok);
+}
+
+/* job-lifecycle */
+.tf-track,
+.tf-progress {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.tf-track {
+  stroke: var(--line);
+}
+.tf-progress {
+  stroke: var(--cue);
+  stroke-dasharray: 252;
+  stroke-dashoffset: 252;
+  opacity: 0;
+}
+.tf-node circle {
+  fill: var(--surface);
+  stroke-width: 1.5;
+}
+.tf-node-label {
+  font-size: 10px;
+  font-weight: 500;
+  fill: var(--ink-2);
+  text-anchor: middle;
+}
+.tf-s-q circle,
+.tf-s-gen circle {
+  stroke: var(--cue);
+}
+.tf-s-chk circle {
+  stroke: var(--lilac, var(--cue));
+}
+.tf-s-done circle {
+  fill: var(--ok-wash);
+  stroke: var(--ok);
+}
+.tf-node.tf-s-done .tf-node-label {
+  font-weight: 600;
+  fill: var(--ok);
+}
+.tf-glyph {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tf-glyph.tf-s-q,
+.tf-glyph.tf-s-gen {
+  stroke: var(--cue);
+}
+.tf-glyph.tf-s-chk {
+  stroke: var(--lilac, var(--cue));
+}
+.tf-glyph.tf-s-done {
+  stroke: var(--ok);
+}
+.tf-spin {
+  transform-box: view-box;
+  transform-origin: 118px 20px;
+}
+.tf-ring {
+  fill: none;
+  stroke: var(--cue);
+  stroke-width: 2;
+  opacity: 0;
+}
+
+/* generate-button: the real .btn .btn-primary and .cost-tag, a little smaller, never interactive. */
+.tf-gen {
+  display: grid;
+  justify-items: start;
+  gap: 7px;
+  padding-top: 6px;
+}
+.tf-btn-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.tf-btn {
+  pointer-events: none;
+  cursor: default;
+  padding: 5px 10px 5px 14px;
+  font-size: 12px;
+  gap: 7px;
+}
+.tf-btn .cost-tag {
+  font-size: 11px;
+}
+.tf-btn .cost-tag svg {
+  width: 12px;
+  height: 12px;
+}
+.tf-btn-busy {
+  opacity: 0.55;
+}
+.tf-spinner {
+  width: 12px;
+  height: 12px;
+}
+.tf-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.tf-btn-wrap .tf-mark {
+  position: absolute;
+  top: -6px;
+  box-shadow: 0 0 0 2px var(--surface-2);
+}
+.tf-mark-label {
+  left: 10px;
+}
+.tf-mark-cost {
+  right: 2px;
+}
+.tf-gen-key {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink-2);
+}
+.tf-gen-key li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.tf-gen-key .tf-mark {
+  margin-top: 0.5px;
+}
+.tf-gen b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.tf-gen-busy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.tf-gen-note {
+  max-width: 100px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink-2);
+}
+
+/* Motion: credit-flow 5 s, job-lifecycle 4.5 s, the spinners as in the app. */
+@media (prefers-reduced-motion: no-preference) {
+  .tf-avail rect {
+    animation: tf-hl-avail 5s ease-in-out infinite;
+  }
+  .tf-res rect {
+    animation: tf-hl-res 5s ease-in-out infinite;
+  }
+  .tf-chg rect {
+    animation: tf-hl-chg 5s ease-in-out infinite;
+  }
+  .tf-ret rect {
+    animation: tf-hl-ret 5s ease-in-out infinite;
+  }
+  .tf-tok-hold {
+    animation: tf-tok-hold 5s ease-in-out infinite;
+  }
+  .tf-tok-charge {
+    animation: tf-tok-charge 5s ease-in-out infinite;
+  }
+  .tf-tok-return {
+    animation: tf-tok-return 5s linear infinite;
+  }
+  .tf-ring {
+    animation: tf-ring 4.5s ease-in-out infinite;
+  }
+  .tf-progress {
+    animation: tf-progress 4.5s ease-in-out infinite;
+  }
+  .tf-spin {
+    animation: spin 0.9s linear infinite;
+  }
+}
+
+@keyframes tf-hl-avail {
+  4%,
+  10%,
+  70%,
+  90% {
+    stroke: var(--cue);
+    stroke-width: 2;
+  }
+  0%,
+  16%,
+  64%,
+  96%,
+  100% {
+    stroke: var(--line);
+    stroke-width: 1;
+  }
+}
+@keyframes tf-hl-res {
+  0%,
+  18%,
+  52%,
+  100% {
+    stroke: var(--line);
+    stroke-width: 1;
+  }
+  24%,
+  46% {
+    stroke: var(--amber);
+    stroke-width: 2;
+  }
+}
+@keyframes tf-hl-chg {
+  0%,
+  54%,
+  96%,
+  100% {
+    stroke: var(--line);
+    stroke-width: 1;
+  }
+  62%,
+  90% {
+    stroke: var(--cue);
+    stroke-width: 2;
+  }
+}
+@keyframes tf-hl-ret {
+  0%,
+  62%,
+  96%,
+  100% {
+    stroke: transparent;
+    stroke-width: 0;
+  }
+  70%,
+  90% {
+    stroke: var(--ok);
+    stroke-width: 1.5;
+  }
+}
+@keyframes tf-tok-hold {
+  0%,
+  8% {
+    opacity: 0;
+    transform: translate(82px, 27px);
+  }
+  11% {
+    opacity: 1;
+  }
+  21% {
+    opacity: 1;
+    transform: translate(116px, 27px);
+  }
+  25%,
+  100% {
+    opacity: 0;
+    transform: translate(116px, 27px);
+  }
+}
+@keyframes tf-tok-charge {
+  0%,
+  46% {
+    opacity: 0;
+    transform: translate(203px, 27px);
+  }
+  49% {
+    opacity: 1;
+  }
+  59% {
+    opacity: 1;
+    transform: translate(237px, 27px);
+  }
+  63%,
+  100% {
+    opacity: 0;
+    transform: translate(237px, 27px);
+  }
+}
+@keyframes tf-tok-return {
+  0%,
+  46% {
+    opacity: 0;
+    transform: translate(145px, 52px);
+  }
+  49% {
+    opacity: 1;
+  }
+  51% {
+    transform: translate(145px, 70px);
+  }
+  65% {
+    transform: translate(39px, 70px);
+  }
+  69% {
+    opacity: 1;
+    transform: translate(39px, 56px);
+  }
+  72%,
+  100% {
+    opacity: 0;
+    transform: translate(39px, 56px);
+  }
+}
+@keyframes tf-ring {
+  0% {
+    opacity: 0;
+    transform: translateX(0);
+  }
+  4%,
+  18% {
+    opacity: 0.45;
+    transform: translateX(0);
+  }
+  24%,
+  42% {
+    opacity: 0.45;
+    transform: translateX(84px);
+  }
+  48%,
+  64% {
+    opacity: 0.45;
+    transform: translateX(168px);
+    stroke: var(--cue);
+  }
+  70%,
+  90% {
+    opacity: 0.6;
+    transform: translateX(252px);
+    stroke: var(--ok);
+  }
+  97%,
+  100% {
+    opacity: 0;
+    transform: translateX(252px);
+    stroke: var(--ok);
+  }
+}
+@keyframes tf-progress {
+  0%,
+  18% {
+    opacity: 1;
+    stroke-dashoffset: 252;
+  }
+  24%,
+  42% {
+    stroke-dashoffset: 168;
+  }
+  48%,
+  64% {
+    stroke-dashoffset: 84;
+  }
+  70%,
+  90% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+  97%,
+  100% {
+    opacity: 0;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes tour-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes tour-sheet {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes tour-nudge {
+  0%,
+  100% {
+    transform: none;
+  }
+  30% {
+    transform: scale(1.025);
+  }
+  60% {
+    transform: scale(0.995);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-overlay,
+  .tour-card,
+  .tour-card--sheet,
+  .tour-card--nudge,
+  .tour-fig *,
+  .tour-fig .spinner {
+    animation: none;
+  }
+  .tour-hole,
+  .tour-card,
+  .tour-dot,
+  .tour-bar > span {
+    transition: none;
+  }
+}
+
+/* Phones: room below the page while the bottom sheet is up (TourOverlay sets data-tour-sheet on <body>). */
+body[data-tour-sheet] .main {
+  padding-bottom: 70vh;
+}
