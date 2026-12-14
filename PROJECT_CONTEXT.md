@@ -1090,6 +1090,10 @@ Keep separate from implementation checklist. Use real PostgreSQL for concurrency
 
 | 2026-12-14 | Settings Activity and Credit history | Renamed the Jobs tab to Activity, kept existing Jobs links working, and updated the guided tours. Credit history stays under Credits and links demo transactions to job details. Frontend build, lint, 16 test files and local browser smoke passed | Live transaction history requires the customer ledger API and remains unavailable | Check the new tabs on the next frontend release |
 
+| 2026-12-14 | Speak tour for Paste a script | Added a Help chapter that highlights the clipboard button before showing script formatting. Build, lint, 16 test files and desktop and mobile Chromium smoke passed | Hosted verification pending | Check Help → Paste a script on the next frontend release |
+
+| 2026-12-14 | Speak tour steps 13–15 | Fixed the estimate step's target for blank drafts and revised Generate, pricing and waiting copy. Build, lint, 16 test files and Chromium checks passed | Hosted verification pending | Review the three steps on the next frontend release |
+
 After each session, add a row with commit/files, actual command outputs or test counts, incomplete items and next step. Do not claim deployment or test success without evidence. Keep this document aligned with actual repository as decisions evolve; use ADRs for major changes.
 
 ## 21. Reference material and verification

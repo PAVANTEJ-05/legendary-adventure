@@ -102,14 +102,14 @@ test("welcome tour: a centred hello first, then 9 to 16 steps, ending on the ope
 /** Steps per page tour: 6 to 9, except Speak, which opens each of its menus, and Settings, which walks everything
  *  on its four tabs. */
 const STEP_RANGE: Record<string, [number, number]> = {
-  speak: [6, 26],
+  speak: [6, 27],
   design: [6, 22],
   sfx: [6, 20],
   music: [6, 20],
   settings: [12, 18],
 };
 
-test("page tours: a route on every step and on the tour, 6 to 9 steps (services up to 20–26, Settings 12 to 18)", () => {
+test("page tours have routes and stay within their step ranges", () => {
   for (const id of PAGE_TOURS) {
     const tour = getTour(id)!;
     assert.ok(tour, id);
@@ -255,6 +255,20 @@ test("open steps point inside their menu, and tours open menus where the user as
   for (const tour of TOURS)
     for (const step of tour.steps)
       if (step.open) assert.ok(step.target, `${tour.id}/${step.id} target`);
+});
+
+test("Speak's Paste a script chapter highlights the button before opening the import box", () => {
+  const tour = getTour("speak")!;
+  const chapter = tour.sections?.find(
+    (section) => section.title === "Paste a script",
+  );
+  assert.ok(chapter);
+  const index = tour.steps.findIndex((step) => step.id === chapter.step);
+  assert.ok(index >= 0);
+  assert.equal(tour.steps[index].target, "speak-import");
+  assert.equal(tour.steps[index].open, undefined);
+  assert.equal(tour.steps[index + 1]?.open, "speak-import");
+  assert.equal(tour.steps[index + 1]?.target, "speak-import-box");
 });
 
 /** The service tours and their Generate button's anchor. */

@@ -224,13 +224,13 @@ function GenerateButton() {
         <li>
           <span className="tf-mark">1</span>
           <span>
-            <b>Label</b>: what it makes
+            <b>Label</b> shows the action or job status
           </span>
         </li>
         <li>
           <span className="tf-mark">2</span>
           <span>
-            <b>Credits</b>: most it can cost; held when pressed
+            <b>Coin badge</b> shows estimated credits
           </span>
         </li>
       </ol>
@@ -241,7 +241,7 @@ function GenerateButton() {
           {cost}
         </span>
         <span className="tf-gen-note">
-          <b>Running</b>; credits held
+          <b>Running</b> with credits held
         </span>
       </div>
     </div>

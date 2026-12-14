@@ -401,8 +401,8 @@ export function figureLabel(name: string | null | undefined): string {
       );
     case "generate-button":
       return (
-        `The Generate button. 1: its label, "${g.label}", says what it makes. ` +
-        `2: the credits badge, ${g.credits}, is the most it can cost; those credits are held when you press it. ` +
+        `The Generate button. 1: its label, "${g.label}", shows the action or job status. ` +
+        `2: the coin badge shows the estimated credits, ${g.credits} in this example. ` +
         `While the job runs the button reads "Generating… ${g.seconds} s" with a spinner, and the credits stay held.`
       );
     default:

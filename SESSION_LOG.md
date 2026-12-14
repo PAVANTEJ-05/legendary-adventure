@@ -870,3 +870,15 @@ Parameter metadata confirmed version 1 of the production OpenRouter SecureString
 The operator approved a frontend-only update. Settings links to `/settings/activity` for generation activity and accepts the previous `/settings/jobs` path. The Credits page keeps balance and credit history, with a link to Activity when transactions are unavailable. Demo transactions linked to a job open its existing details dialog. The Settings and Speak tours use the Activity label, and the Settings tour keeps its saved step IDs. Changed `frontend/components/Studio.tsx`, `frontend/components/pages/SettingsPage.tsx`, the Settings and Speak tour content, and the Settings tour test. The ledger feature flag, API, and settlement logic were preserved.
 
 Node 26.14.0 frontend `npm run lint`, `npm run test` (16 files) and `npm run build` with mock auth exited 0. Local Chromium verified the old and new Activity URLs, navigation to Credits, and the job details dialog from both lists. The welcome tour was dismissed to exercise the underlying controls. Hosted verification and live transaction history remain open. No deployment or paid request ran.
+
+### 2026-12-14 — Speak tour for Paste a script
+
+The existing Speak tour opened the import box but skipped the clipboard button. Added a Paste a script chapter in Help that highlights the button first. The next step opens the existing box and explains how to format a script and Replace blocks or Cancel. The tour only previews the form. Updated the Speak tour and its content regression test.
+
+On Node 26.14.0, frontend lint, mock-mode build and all 16 test files passed. Chromium at 1440 and 390 pixels verified the Help chapter, spotlight alignment, import box preview, closing the tour and preserving the draft. Hosted verification remains pending.
+
+### 2026-12-14 — Speak tour steps 13–15
+
+The price step targeted the estimate badge, which is hidden on a blank draft. Retargeted it to Generate speech and revised all three steps to match the button's progress, the estimate and credit hold, and the conditions that pause new submissions. The Generate illustration and its accessible description now identify the coin badge as an estimate. No generation or billing logic changed.
+
+Frontend lint, mock-mode build and all 16 test files passed under Node 26.14.0. The first test run caught the price step exceeding the tour's copy length limit. The shorter copy passed on rerun. Chromium verified steps 13–15 and their spotlights on a blank draft at 1440 pixels and with a mock estimate at 390 pixels. No generation was submitted. Hosted verification remains pending.

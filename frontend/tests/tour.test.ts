@@ -403,7 +403,7 @@ test("figureLabel generate-button: the label, the badge and the running state", 
   assert.ok(label.includes(g.label));
   assert.ok(label.includes(`Generating… ${g.seconds} s`));
   assert.match(label, new RegExp(`\\b${g.credits}\\b`));
-  assert.match(label, /most it can cost/);
+  assert.match(label, /estimated credits/);
   assert.match(label, /held/);
 });
 
