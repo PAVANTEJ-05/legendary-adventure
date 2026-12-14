@@ -141,6 +141,18 @@ export function markTourSeen(state: TourState, tourId: string): TourState {
 /** The welcome tour starts by itself once per user, until it is finished or skipped. */
 export const shouldAutoStartWelcome = (state: TourState) => !state.welcomeDone;
 
+/** Offer the welcome tour first, then the page guide if this user has yet to see it. */
+export function automaticTourId(
+  state: TourState,
+  pageTour: string | undefined,
+  offered: ReadonlySet<string>,
+) {
+  if (shouldAutoStartWelcome(state) && !offered.has(WELCOME_TOUR))
+    return WELCOME_TOUR;
+  if (pageTour && !state.seen.includes(pageTour) && !offered.has(pageTour))
+    return pageTour;
+}
+
 /** Clamps a step index into the tour. */
 export const clampStep = (tour: Tour, index: number) =>
   Math.max(0, Math.min(tour.steps.length - 1, Math.floor(index) || 0));
@@ -275,7 +287,8 @@ export const bodyParagraphs = (body: string) =>
     .filter(Boolean);
 
 /**
- * Whether the browser is already on a step's route. A trailing slash and the hash are ignored; the query counts
+ * Whether the browser is already on a step's route, including Studio's default routes and legacy Jobs URL.
+ * A trailing slash and the hash are ignored; the query counts
  * only when the route has one (then `search`, e.g. location.search, must hold the same parameters).
  */
 export function onRoute(
@@ -283,12 +296,37 @@ export function onRoute(
   route: string,
   search = "",
 ) {
-  const norm = (p: string) => p.split(/[?#]/)[0].replace(/\/+$/, "") || "/";
+  const norm = (p: string) => {
+    const path = p.split(/[?#]/)[0].replace(/\/+$/, "") || "/";
+    switch (path) {
+      case "/":
+        return "/speak";
+      case "/settings":
+        return "/settings/account";
+      case "/settings/jobs":
+        return "/settings/activity";
+      default:
+        return path;
+    }
+  };
   if (norm(pathname || "/") !== norm(route)) return false;
   const query = route.split("#")[0].split("?")[1];
   if (!query) return true;
   const have = new URLSearchParams(search);
   return [...new URLSearchParams(query)].every(([k, v]) => have.get(k) === v);
+}
+
+/** Automatic Settings guides stay on the current tab and track that tab's progress. */
+export function pageTourEntry(tour: Tour, pathname: string, search = "") {
+  const steps = tour.steps.filter(
+    (step) => step.route && onRoute(pathname, step.route, search),
+  );
+  if (!steps.length) return;
+  if (tour.id !== "settings") return { tour, progressId: tour.id };
+  return {
+    tour: { ...tour, steps },
+    progressId: `${tour.id}:${steps[0].id}`,
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -595,14 +595,15 @@ export default function SettingsPage({
           className="settings-panel"
           id="settings-help"
           data-tab="help"
-          data-tour="settings-help"
           role="tabpanel"
           aria-labelledby="tab-help"
           hidden={tab !== "help"}
         >
           <header className="page-head sub-head">
             <div>
-              <h2 className="section-title">Help &amp; tours</h2>
+              <h2 className="section-title" data-tour="settings-help">
+                Help &amp; tours
+              </h2>
               <p className="section-intro">
                 New here or need a refresher? Each tour walks you through one
                 part of the studio, pointing at the real controls. They only

@@ -137,7 +137,7 @@ const welcome: Tour = {
       open: "topbar-help",
       target: "help-panel",
       title: "Help is always here",
-      body: "That's it! The Help (?) button opens this menu on every page, and Shift + ? opens it from the keyboard. Pick any tour, or jump into one part of it.",
+      body: "A page's guide opens on your first visit. Use Help (?) or Shift + ? to replay a tour or jump to a chapter.",
       bullets: [
         "On this page: this page's tour, or one part of it",
         "Every other tour, grouped by Services, Library and more",
@@ -340,7 +340,7 @@ const settings: Tour = {
       },
       {
         id: "notes",
-        target: "settings-credits-notes",
+        target: "settings-credits-summary",
         title: "Balance notes",
         body: "A note shows under your balance when there is something to know. When all is well there is no note.",
         bullets: [
@@ -424,13 +424,13 @@ const settings: Tour = {
     ...on("/settings/help", [
       {
         id: "guides",
-        target: "settings-guides",
+        target: "settings-help",
         title: "Guides for every page",
         body: "One tour per part of the studio. Each card shows its name, what it covers, and how many steps and minutes it takes. Tours only show you around: nothing is generated and no credits are used.",
       },
       {
         id: "start",
-        target: "settings-guides",
+        target: "settings-help",
         title: "Start, Replay and Completed",
         body: "Start opens a tour you haven't seen yet. Once you finish or skip a tour, its card shows a Completed badge and the button turns to Replay.",
       },

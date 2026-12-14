@@ -128,6 +128,27 @@ test("shouldAutoStartWelcome: only until the welcome tour is done", () => {
   );
 });
 
+test("automaticTourId gives welcome priority and offers an unseen page once", () => {
+  const fresh = t.EMPTY_TOUR_STATE;
+  const offered = new Set<string>();
+  assert.equal(t.automaticTourId(fresh, "speak", offered), t.WELCOME_TOUR);
+  const welcomed = t.markTourSeen(fresh, t.WELCOME_TOUR);
+  assert.equal(t.automaticTourId(welcomed, "speak", offered), "speak");
+  const sawSpeak = t.markTourSeen(welcomed, "speak");
+  assert.equal(t.automaticTourId(sawSpeak, "speak", offered), undefined);
+  assert.equal(t.automaticTourId(sawSpeak, "design", offered), "design");
+  assert.equal(t.automaticTourId(sawSpeak, undefined, offered), undefined);
+  const offeredWithoutStorage = new Set([t.WELCOME_TOUR, "speak"]);
+  assert.equal(
+    t.automaticTourId(fresh, "speak", offeredWithoutStorage),
+    undefined,
+  );
+  assert.equal(
+    t.automaticTourId(fresh, "design", offeredWithoutStorage),
+    "design",
+  );
+});
+
 test("clampStep: keeps the index inside the tour", () => {
   const five = tour(5);
   assert.equal(t.clampStep(five, 0), 0);
@@ -248,6 +269,9 @@ test("onRoute: same path ignoring trailing slash and hash; a query in the route 
   assert.equal(t.onRoute("/speak", "/voices"), false);
   assert.equal(t.onRoute("/settings/credits", "/settings"), false);
   assert.equal(t.onRoute(null, "/"), true);
+  assert.equal(t.onRoute("/", "/speak"), true);
+  assert.equal(t.onRoute("/settings", "/settings/account"), true);
+  assert.equal(t.onRoute("/settings/jobs", "/settings/activity"), true);
   assert.equal(t.onRoute("/clips", "/clips?project=p1", "?project=p1"), true);
   assert.equal(
     t.onRoute("/clips", "/clips?project=p1", "?a=1&project=p1"),

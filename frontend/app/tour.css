@@ -43,8 +43,8 @@
   top: 50%;
   left: 50%;
   width: min(360px, calc(100vw - 24px));
-  max-height: calc(100vh - 24px);
-  overflow-y: auto;
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
   padding: 16px 18px 14px;
   background: var(--surface);
   color: var(--ink);
@@ -57,8 +57,7 @@
     left 0.35s var(--tour-ease),
     opacity 0.2s ease;
 }
-/* When the card is taller than it may be (a figure and a long body on a phone sheet or a short screen), the body
-   scrolls and the title, figure, progress and buttons stay in view. A card with an arrow cannot scroll itself. */
+/* The body and its figure scroll together on short screens, keeping the controls visible. */
 .tour-card {
   display: flex;
   flex-direction: column;
@@ -68,24 +67,28 @@
 }
 .tour-card > .tour-body {
   flex: 0 1 auto;
-  min-height: 48px;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 .tour-card--pending {
-  opacity: 0;
-  pointer-events: none;
+  transform: translate(-50%, -50%);
 }
 
-.tour-card--sheet {
-  top: auto !important;
-  left: 12px !important;
-  right: 12px;
-  bottom: 12px;
-  width: auto;
-  max-height: 60vh;
-  transition: opacity 0.2s ease;
-  animation: tour-sheet 0.3s var(--tour-ease);
+@media (width < 640px) {
+  .tour-card {
+    top: auto;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    width: auto;
+    max-height: min(60dvh, calc(100dvh - 24px));
+    transition: none;
+    transform: none;
+  }
+  body[data-tour-sheet] .main {
+    padding-bottom: 70dvh;
+  }
 }
 .tour-card--nudge {
   animation: tour-nudge 0.4s ease;
@@ -815,12 +818,6 @@
     opacity: 0;
   }
 }
-@keyframes tour-sheet {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-}
 @keyframes tour-nudge {
   0%,
   100% {
@@ -837,7 +834,6 @@
 @media (prefers-reduced-motion: reduce) {
   .tour-overlay,
   .tour-card,
-  .tour-card--sheet,
   .tour-card--nudge,
   .tour-fig *,
   .tour-fig .spinner {
@@ -849,9 +845,4 @@
   .tour-bar > span {
     transition: none;
   }
-}
-
-/* Phones: room below the page while the bottom sheet is up (TourOverlay sets data-tour-sheet on <body>). */
-body[data-tour-sheet] .main {
-  padding-bottom: 70vh;
 }

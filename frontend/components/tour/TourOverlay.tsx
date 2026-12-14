@@ -3,7 +3,7 @@
 // Guided tour overlay: a dimmed screen with a rounded spotlight on the step's target and a step card beside it.
 // Opens on the bus event "tour-start" {tourId, step} (lib/tour.ts startTour), closes on "tour-stop" or when the
 // person finishes, skips or closes the tour; finishing, skipping and closing mark the tour seen for this user.
-// The welcome tour starts by itself once per user, shortly after this mounts. Mount it once, after sign-in.
+// The welcome tour and unseen page tours start automatically after sign-in.
 // A step with `open` opens a menu first (clicks its closed trigger or opens its <details>), points at the target
 // inside it, and closes it again on leaving, unless the next step opens the same menu. Everything rendered here sits
 // under [data-tour-ui], so popovers ignore clicks and focus moves into the tour.
@@ -22,7 +22,7 @@ import { getTour } from "@/lib/tour-content";
 import {
   TOUR_OPEN_ATTR,
   TOUR_UI_ATTR,
-  WELCOME_TOUR,
+  automaticTourId,
   bodyParagraphs,
   browserStore,
   clampStep,
@@ -32,10 +32,10 @@ import {
   markTourSeen,
   onRoute,
   openActionFor,
+  pageTourEntry,
   placeCard,
   readTourState,
   sheetScrollDelta,
-  shouldAutoStartWelcome,
   writeTourState,
 } from "@/lib/tour";
 import type {
@@ -54,7 +54,7 @@ const PAD = 8;
 const TARGET_WAIT_MS = 1500;
 /** Longest wait when the step also changes page. */
 const ROUTE_WAIT_MS = 4000;
-/** The welcome tour waits this long after mount, so the app has painted. */
+/** Give the page time to paint before opening an automatic tour. */
 const AUTO_START_MS = 600;
 /** Below this width the card docks to the bottom as a sheet. */
 const SHEET_BELOW = 640;
@@ -63,14 +63,25 @@ const MENU_FRAMES = 2;
 /** After a step that opened a menu is on screen, take focus back into the card if the menu moved it. */
 const MENU_REFOCUS_MS = 80;
 
-type Run = { tour: Tour; index: number };
+type Run = {
+  tour: Tour;
+  index: number;
+  progressId: string;
+  visitedChapters: Set<string>;
+};
 /** The menu trigger of the step on screen (its `open` name), and what the overlay did to open it. */
 type Opened = { name: string; el: Element; action: OpenAction };
 type Layout = { hole: Box | null; card: CardPosition; sheet: boolean };
 
-const reducedMotion = () =>
-  typeof window !== "undefined" &&
-  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+function stickyRailBottom(target: Element) {
+  if (target.closest(".rail")) return 0;
+  const rail = document.querySelector(".rail");
+  if (!rail) return 0;
+  const position = getComputedStyle(rail).position;
+  return position === "sticky" || position === "fixed"
+    ? rail.getBoundingClientRect().bottom
+    : 0;
+}
 
 /** Whether an element is on screen: attached, with a size, not under [hidden] and not display:none / invisible. */
 function visible(el: Element) {
@@ -132,18 +143,21 @@ const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** Saves "seen" for this tour in the signed-in user's progress. Without a user nothing is kept. */
-function remember(tourId: string) {
+function remember(run: Run) {
   const userId = getMe()?.user?.id;
   if (!userId) return;
   const store = browserStore();
   writeTourState(
     store,
     userId,
-    markTourSeen(readTourState(store, userId), tourId),
+    [run.progressId, ...run.visitedChapters].reduce(
+      markTourSeen,
+      readTourState(store, userId),
+    ),
   );
 }
 
-export default function TourOverlay() {
+export default function TourOverlay({ pageTour }: { pageTour?: string }) {
   const router = useRouter();
   const pathname = usePathname();
 
@@ -158,21 +172,23 @@ export default function TourOverlay() {
 
   const runRef = useRef<Run | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  // Keep automatic offers one-time within this mount even if browser storage is blocked.
+  const offered = useRef(new Set<string>());
   /** The current step's target element, for measuring outside render. */
   const shownRef = useRef<Element | null>(null);
   /** The menu the current step opened (or marked open), to close on leaving the step. */
   const openedRef = useRef<Opened | null>(null);
 
-  // Phones: while the bottom sheet shows, give the page room below its end, so a target at the very bottom (a
-  // Generate button, a result panel) can still be scrolled above the sheet.
-  const sheetOpen = Boolean(run && layout?.sheet);
-  useEffect(() => {
-    if (!sheetOpen) return;
+  // Reserve scrolling room before measuring the first spotlight on a phone.
+  const active = run !== null;
+  useLayoutEffect(() => {
+    if (!active) return;
     document.body.setAttribute("data-tour-sheet", "");
     return () => document.body.removeAttribute("data-tour-sheet");
-  }, [sheetOpen]);
+  }, [active]);
 
   useEffect(() => {
     runRef.current = run;
@@ -223,9 +239,8 @@ export default function TourOverlay() {
   // ---------------------------------------------------------------------------
   // Opening and closing
 
-  const start = useCallback((tourId: string, index = 0) => {
-    const tour = getTour(tourId);
-    if (!tour || tour.steps.length === 0) return;
+  const start = useCallback((tour: Tour, index = 0, progressId = tour.id) => {
+    if (tour.steps.length === 0) return;
     if (!runRef.current) {
       const active = document.activeElement;
       returnFocus.current =
@@ -233,7 +248,12 @@ export default function TourOverlay() {
           ? active
           : null;
     }
-    const next = { tour, index: clampStep(tour, index) };
+    const next = {
+      tour,
+      index: clampStep(tour, index),
+      progressId,
+      visitedChapters: new Set<string>(),
+    };
     runRef.current = next;
     setRun(next);
   }, []);
@@ -242,7 +262,7 @@ export default function TourOverlay() {
     (markSeen: boolean) => {
       const current = runRef.current;
       if (!current) return;
-      if (markSeen) remember(current.tour.id);
+      if (markSeen) remember(current);
       // Close the step's menu before focus goes back, so the menu cannot take it on closing.
       closeMenu();
       runRef.current = null;
@@ -272,21 +292,58 @@ export default function TourOverlay() {
   );
 
   useOn("tour-start", (p) => {
-    if (p && typeof p.tourId === "string")
-      start(p.tourId, typeof p.step === "number" ? p.step : 0);
+    const tour = typeof p?.tourId === "string" ? getTour(p.tourId) : undefined;
+    if (tour) start(tour, typeof p.step === "number" ? p.step : 0);
   });
   useOn("tour-stop", () => end(false));
+  useOn("tours-changed", (state) => {
+    if (!state.welcomeDone && !state.seen.length) offered.current.clear();
+  });
 
-  // The welcome tour, once per user, after the app has painted.
+  // Recheck on navigation and after a tour closes. Active guides own their route changes.
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    if (run) return;
+    let observer: MutationObserver | undefined;
+    const tryStart = () => {
       const userId = getMe()?.user?.id;
       if (!userId || runRef.current) return;
-      if (shouldAutoStartWelcome(readTourState(browserStore(), userId)))
-        start(WELCOME_TOUR);
-    }, AUTO_START_MS);
-    return () => window.clearTimeout(timer);
-  }, [start]);
+      const pageGuide = pageTour ? getTour(pageTour) : undefined;
+      const entry =
+        pageGuide && pageTourEntry(pageGuide, pathname, window.location.search);
+      const id = automaticTourId(
+        readTourState(browserStore(), userId),
+        entry?.progressId,
+        offered.current,
+      );
+      if (!id) return;
+      if (document.querySelector("dialog[open], .help-panel:not([hidden])")) {
+        if (!observer) {
+          observer = new MutationObserver(tryStart);
+          observer.observe(document.body, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            attributeFilter: ["open", "hidden"],
+          });
+        }
+        return;
+      }
+      observer?.disconnect();
+      const guide = id === entry?.progressId ? entry.tour : getTour(id);
+      if (!guide) return;
+      const index = guide.steps.findIndex(
+        (step) =>
+          step.route && onRoute(pathname, step.route, window.location.search),
+      );
+      offered.current.add(id);
+      start(guide, Math.max(0, index), id);
+    };
+    const timer = window.setTimeout(tryStart, AUTO_START_MS);
+    return () => {
+      window.clearTimeout(timer);
+      observer?.disconnect();
+    };
+  }, [pageTour, pathname, run, start]);
 
   // ---------------------------------------------------------------------------
   // Each step: change page if needed, open its menu, wait for the target, scroll it into view
@@ -306,33 +363,7 @@ export default function TourOverlay() {
       onRoute(window.location.pathname, route, window.location.search);
     if (!here()) router.push(route!);
 
-    const show = (el: Element | null) => {
-      const behavior = reducedMotion() ? "auto" : "smooth";
-      if (el && window.innerWidth < SHEET_BELOW) {
-        // Keep the target in the band between the sticky header and the bottom sheet.
-        const rail = document.querySelector(".rail");
-        const railPos = rail ? getComputedStyle(rail).position : "";
-        const header =
-          rail && (railPos === "sticky" || railPos === "fixed")
-            ? rail.getBoundingClientRect().bottom
-            : 0;
-        const sheetH =
-          cardRef.current?.offsetHeight || Math.round(window.innerHeight * 0.4);
-        const r = el.getBoundingClientRect();
-        window.scrollBy({
-          top: sheetScrollDelta(
-            { top: r.top, height: r.height },
-            header,
-            window.innerHeight,
-            sheetH,
-          ),
-          behavior,
-        });
-      } else {
-        el?.scrollIntoView({ block: "center", inline: "nearest", behavior });
-      }
-      setShown({ key: stepKey, el });
-    };
+    const show = (el: Element | null) => setShown({ key: stepKey, el });
     // A step with neither a target nor a menu is a centred card straight away.
     if (!current.target && !current.open) {
       const frame = requestAnimationFrame(() => show(null));
@@ -397,18 +428,21 @@ export default function TourOverlay() {
     if (!el || !visible(el)) el = name ? findTarget(name) : null;
     shownRef.current = el;
     const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const sheet = viewport.width < SHEET_BELOW;
+    const size = { width: card.offsetWidth, height: card.offsetHeight };
     let hole: Box | null = null;
     if (el) {
       const r = el.getBoundingClientRect();
-      hole = {
-        top: r.top - PAD,
-        left: r.left - PAD,
-        width: r.width + PAD * 2,
-        height: r.height + PAD * 2,
-      };
+      const top = Math.max(r.top - PAD, sheet ? stickyRailBottom(el) : 0);
+      const bottom = Math.min(
+        r.bottom + PAD,
+        viewport.height - (sheet ? size.height + 12 : 0),
+      );
+      const left = Math.max(0, r.left - PAD);
+      const right = Math.min(viewport.width, r.right + PAD);
+      if (bottom > top && right > left)
+        hole = { top, left, width: right - left, height: bottom - top };
     }
-    const sheet = viewport.width < SHEET_BELOW;
-    const size = { width: card.offsetWidth, height: card.offsetHeight };
     const placement = current.tour.steps[current.index].placement ?? "auto";
     setLayout({
       hole,
@@ -417,12 +451,36 @@ export default function TourOverlay() {
     });
   }, []);
 
-  // Measure before paint whenever the step on screen changes, then again on any move.
+  // Scroll once using the new card's measured size. Later measurements follow the user's scrolling.
+  useLayoutEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [key]);
   useLayoutEffect(() => {
     if (!ready) return;
-    shownRef.current = shown?.el ?? null;
+    const target = shown?.el ?? null;
+    shownRef.current = target;
+    if (target && cardRef.current) {
+      const sheet = window.innerWidth < SHEET_BELOW;
+      target.scrollIntoView({
+        block: sheet ? "nearest" : "center",
+        inline: "nearest",
+        behavior: "instant",
+      });
+      if (sheet && !target.closest(".rail")) {
+        const rect = target.getBoundingClientRect();
+        window.scrollBy({
+          top: sheetScrollDelta(
+            rect,
+            stickyRailBottom(target),
+            window.innerHeight - 12,
+            cardRef.current.offsetHeight,
+          ),
+          behavior: "instant",
+        });
+      }
+    }
     measure();
-  }, [ready, shown, measure, pathname]);
+  }, [ready, shown, measure]);
 
   useEffect(() => {
     if (!ready) return;
@@ -454,6 +512,14 @@ export default function TourOverlay() {
   useEffect(() => {
     if (!ready || !run) return;
     const current = run.tour.steps[run.index];
+    if (run.progressId === "settings") {
+      const chapter = pageTourEntry(
+        run.tour,
+        window.location.pathname,
+        window.location.search,
+      );
+      if (chapter) run.visitedChapters.add(chapter.progressId);
+    }
     const focusCard = () => nextRef.current?.focus({ preventScroll: true });
     focusCard();
     // A menu may focus its first item when it opens (SpeakPage's popovers do): keep the keyboard in the card.
@@ -542,11 +608,10 @@ export default function TourOverlay() {
 
   const total = run.tour.steps.length;
   const last = run.index === total - 1;
-  const hole = layout?.hole ?? null;
   const placed = ready && !!layout;
-
-  const sheet = !!layout?.sheet;
-  const card = layout?.card;
+  const hole = placed ? layout.hole : null;
+  const sheet = placed && layout.sheet;
+  const card = placed ? layout.card : null;
   const titleId = "tour-step-title";
   const bodyId = "tour-step-body";
   const figureId = "tour-step-figure";
@@ -562,7 +627,7 @@ export default function TourOverlay() {
           if (!cardRef.current?.contains(e.target as Node)) e.preventDefault();
         }}
         onClick={(e) => {
-          if (!cardRef.current?.contains(e.target as Node)) nudge();
+          if (placed && !cardRef.current?.contains(e.target as Node)) nudge();
         }}
       >
         <div
@@ -581,11 +646,7 @@ export default function TourOverlay() {
         />
         <div
           ref={cardRef}
-          className={[
-            "tour-card",
-            sheet && "tour-card--sheet",
-            !placed && "tour-card--pending",
-          ]
+          className={["tour-card", !placed && "tour-card--pending"]
             .filter(Boolean)
             .join(" ")}
           role="dialog"
@@ -621,18 +682,20 @@ export default function TourOverlay() {
           <h2 className="tour-title" id={titleId}>
             {step.title}
           </h2>
-          {hasFigure ? <TourFigure name={step.figure} id={figureId} /> : null}
-          <div className="tour-body" id={bodyId}>
-            {bodyParagraphs(step.body).map((p, i) => (
-              <p key={i}>{p}</p>
-            ))}
-            {step.bullets?.length ? (
-              <ul className="tour-bullets">
-                {step.bullets.map((b, i) => (
-                  <li key={i}>{b}</li>
-                ))}
-              </ul>
-            ) : null}
+          <div className="tour-body" ref={bodyRef} tabIndex={0}>
+            {hasFigure ? <TourFigure name={step.figure} id={figureId} /> : null}
+            <div id={bodyId}>
+              {bodyParagraphs(step.body).map((p, i) => (
+                <p key={i}>{p}</p>
+              ))}
+              {step.bullets?.length ? (
+                <ul className="tour-bullets">
+                  {step.bullets.map((b, i) => (
+                    <li key={i}>{b}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
           </div>
           <div className="tour-progress">
             <span className="tour-count">

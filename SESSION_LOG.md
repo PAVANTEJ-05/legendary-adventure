@@ -882,3 +882,17 @@ On Node 26.14.0, frontend lint, mock-mode build and all 16 test files passed. Ch
 The price step targeted the estimate badge, which is hidden on a blank draft. Retargeted it to Generate speech and revised all three steps to match the button's progress, the estimate and credit hold, and the conditions that pause new submissions. The Generate illustration and its accessible description now identify the coin badge as an estimate. No generation or billing logic changed.
 
 Frontend lint, mock-mode build and all 16 test files passed under Node 26.14.0. The first test run caught the price step exceeding the tour's copy length limit. The shorter copy passed on rerun. Chromium verified steps 13–15 and their spotlights on a blank draft at 1440 pixels and with a mock estimate at 390 pixels. No generation was submitted. Hosted verification remains pending.
+
+### 2026-12-14 — First-visit page tours
+
+The tour overlay previously auto-started the welcome tour only. Studio now passes the current available page's guide to the overlay after sign-in. Welcome still runs first. Unseen page guides open on entry, and completion or dismissal continues to use the existing per-user browser progress. A dismissed tour remains replayable through Help. Settings uses one guide across its tabs and opens at the tab visited. Tour route matching recognizes the home, Settings, and legacy Jobs paths. Automatic startup defers while a tour, Help menu, or native dialog is open.
+
+Node 26.14.0 frontend lint, mock-mode build and all 16 test files passed. Local Chromium confirmed welcome priority, first-visit startup for Speak, Voice Design, Sound Effects, Music, Voices, Audio Clips and Settings, and entry to Settings at Credits. It also verified that navigation between Settings tabs and a reload after dismissal did not restart a guide, and that manual replay still worked. Hosted verification remains pending.
+
+### 2026-12-14 — Guided tour layout and Settings startup
+
+Chromium reproduced unreachable Next buttons on Speak steps 13 and 17 at 740×320, and step 13 at 320×568. The Settings Guides step also highlighted a section entirely below the viewport at 320×568. Moved figures into the scrollable body so the header and navigation stay visible. The overlay measures the current card before positioning its target and clips the spotlight to the visible area. While a target loads, the centered card stays usable. Pending automatic guides retry after Help or a native dialog closes.
+
+Each Settings tab now has independent first-visit progress. Its automatic chapter ends on that tab. The manual Settings tour still spans the tabs and records the chapters shown, so finishing it does not open a second guide. Reset clears saved and in-memory offers. A pre-existing completion of the old shared Settings tour does not suppress the new first-visit chapters.
+
+Node 26.14.0 frontend lint, mock-mode build and all 16 test files passed. Local Chromium clicked through all seven guides, including the four Settings chapters, at 320×568, 740×320 and 1440×900. It confirmed startup after closing Help, the legacy Settings route, replay, reset, and no repeat after a chapter was dismissed or finished. Hosted and physical-device checks remain pending.

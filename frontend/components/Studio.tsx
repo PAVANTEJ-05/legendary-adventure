@@ -38,6 +38,7 @@ import { loadProjects, resetProjects, getTotalClips } from "@/lib/projects";
 import { loadBalance } from "@/lib/credits";
 import { errorToast, toast } from "@/lib/toast";
 import { initials } from "@/lib/format";
+import { pageTourId } from "@/lib/tour-content";
 import { Icon } from "./ui";
 import Toasts from "./Toasts";
 import SystemDialogs from "./SystemDialogs";
@@ -559,7 +560,12 @@ export default function Studio() {
       ) : null}
 
       {started ? <VoicePicker /> : null}
-      {started ? <TourOverlay /> : null}
+      {started && !gate && me?.user?.id ? (
+        <TourOverlay
+          key={me.user.id}
+          pageTour={unavailable ? undefined : pageTourId(page, tab)}
+        />
+      ) : null}
       <SystemDialogs />
       <Toasts />
     </>

@@ -1094,6 +1094,10 @@ Keep separate from implementation checklist. Use real PostgreSQL for concurrency
 
 | 2026-12-14 | Speak tour steps 13–15 | Fixed the estimate step's target for blank drafts and revised Generate, pricing and waiting copy. Build, lint, 16 test files and Chromium checks passed | Hosted verification pending | Review the three steps on the next frontend release |
 
+| 2026-12-14 | First-visit page tours | The welcome tour runs first. Each available Studio page then opens its guide once per user on this browser. Settings starts on the tab visited. Frontend build, lint, 16 test files and local checks of all seven guides passed | Hosted verification pending | Verify page tours after the next frontend release |
+
+| 2026-12-14 | Guided tour layout and Settings startup | Kept navigation visible on compact screens, bounded the spotlight to the visible area, retried startup after Help or a dialog closes, and gave each Settings tab its own first-visit chapter. Lint, build, 16 test files and local Chromium checks passed | Hosted and physical-device checks pending | Verify the guides after the next frontend release |
+
 After each session, add a row with commit/files, actual command outputs or test counts, incomplete items and next step. Do not claim deployment or test success without evidence. Keep this document aligned with actual repository as decisions evolve; use ADRs for major changes.
 
 ## 21. Reference material and verification

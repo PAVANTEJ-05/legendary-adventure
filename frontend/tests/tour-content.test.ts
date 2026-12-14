@@ -140,6 +140,34 @@ test("settings tour: Account, then Credits, then Activity, ending on Help", () =
   assert.equal(routes.at(-1), "/settings/help");
 });
 
+test("automatic Settings visits open a chapter with its own progress key", async () => {
+  const { automaticTourId, markTourSeen, onRoute, pageTourEntry } =
+    await import("../lib/tour");
+  const tour = getTour("settings")!;
+  const credits = pageTourEntry(tour, "/settings/credits")!;
+  const activity = pageTourEntry(tour, "/settings/jobs")!;
+  assert.ok(
+    credits.tour.steps.every((step) =>
+      onRoute("/settings/credits", step.route!),
+    ),
+  );
+  assert.ok(
+    activity.tour.steps.every((step) =>
+      onRoute("/settings/activity", step.route!),
+    ),
+  );
+  assert.notEqual(credits.progressId, activity.progressId);
+  const seen = markTourSeen(
+    { seen: ["settings"], welcomeDone: true },
+    credits.progressId,
+  );
+  assert.equal(automaticTourId(seen, credits.progressId, new Set()), undefined);
+  assert.equal(
+    automaticTourId(seen, activity.progressId, new Set()),
+    activity.progressId,
+  );
+});
+
 test("getTour finds a tour by id and nothing for an unknown id", () => {
   for (const tour of TOURS) assert.equal(getTour(tour.id), tour);
   assert.equal(getTour("nope"), undefined);
